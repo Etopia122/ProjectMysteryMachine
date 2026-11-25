@@ -130,14 +130,34 @@ static const char* exception_name(DWORD code)
     }
 }
 
+// Crash reports keep the same shape on both builds; only the word size and the
+// register names differ. PC_IMAGE_BASE is the linker's default base, so
+// `addr2line -f -C -e scooby.exe <image+...>` names code without knowing where
+// the image loaded. Both builds use a frame-pointer chain.
+#ifdef _WIN64
+typedef unsigned long long pc_word;
+#define PC_WORD_FMT "%016llx"
+#define PC_IMAGE_BASE 0x140000000ull
+#define PC_CONTEXT_IP(c) ((pc_word)(c)->Rip)
+#define PC_CONTEXT_FP(c) ((pc_word)(c)->Rbp)
+#define PC_FP_SAVE(c) ((c)->FltSave)
+#else
+typedef unsigned long pc_word;
+#define PC_WORD_FMT "%08lx"
+#define PC_IMAGE_BASE 0x400000u
+#define PC_CONTEXT_IP(c) ((pc_word)(uintptr_t)(c)->Eip)
+#define PC_CONTEXT_FP(c) ((pc_word)(uintptr_t)(c)->Ebp)
+#define PC_FP_SAVE(c) ((c)->FloatSave)
+#endif
+
 // One frame: the module and offset, then the address relative to the default
 // image base so `addr2line -f -C -e scooby.exe <addr>` names it.
-static void log_frame(FILE* o, DWORD addr)
+static void log_frame(FILE* o, pc_word addr)
 {
     HMODULE base = GetModuleHandleA(NULL), m = NULL;
     if (!addr || !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                          GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                     (LPCSTR)addr, &m))
+                                     (LPCSTR)(uintptr_t)addr, &m))
     {
         m = NULL;
     }
@@ -146,16 +166,17 @@ static void log_frame(FILE* o, DWORD addr)
         char name[MAX_PATH] = "?";
         GetModuleFileNameA(m, name, MAX_PATH);
         const char* file = strrchr(name, '\\');
-        fprintf(o, "  %08lx  %s+0x%lx", addr, file ? file + 1 : name, addr - (DWORD)m);
+        fprintf(o, "  " PC_WORD_FMT "  %s+0x" PC_WORD_FMT, addr, file ? file + 1 : name,
+                addr - (pc_word)(uintptr_t)m);
     }
     else
     {
-        fprintf(o, "  %08lx", addr);
+        fprintf(o, "  " PC_WORD_FMT, addr);
     }
     // Only our own code has the image-relative form addr2line understands.
     if (m == base)
     {
-        fprintf(o, "  (image+%08lx)\n", addr - (DWORD)base + 0x400000);
+        fprintf(o, "  (image+" PC_WORD_FMT ")\n", addr - (pc_word)(uintptr_t)base + PC_IMAGE_BASE);
     }
     else
     {
@@ -190,25 +211,33 @@ static LONG WINAPI crash_handler(EXCEPTION_POINTERS* ep)
         }
         fprintf(o, "Project: Mystery Machine crashed %04u-%02u-%02u %02u:%02u:%02u\n", t.wYear, t.wMonth,
                 t.wDay, t.wHour, t.wMinute, t.wSecond);
-        fprintf(o, "exception %08lx (%s) at %08lx\n", code, exception_name(code), c->Eip);
-        log_frame(o, c->Eip);
+        fprintf(o, "exception %08lx (%s) at " PC_WORD_FMT "\n", code, exception_name(code), PC_CONTEXT_IP(c));
+        log_frame(o, PC_CONTEXT_IP(c));
         if (code == EXCEPTION_ACCESS_VIOLATION)
         {
-            fprintf(o, "  %s address %08lx\n", ep->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
-                    (DWORD)ep->ExceptionRecord->ExceptionInformation[1]);
+            fprintf(o, "  %s address " PC_WORD_FMT "\n",
+                    ep->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+                    (pc_word)ep->ExceptionRecord->ExceptionInformation[1]);
         }
+#ifdef _WIN64
+        fprintf(o, "registers: rax " PC_WORD_FMT " rbx " PC_WORD_FMT " rcx " PC_WORD_FMT " rdx " PC_WORD_FMT "\n",
+                c->Rax, c->Rbx, c->Rcx, c->Rdx);
+        fprintf(o, "           rsi " PC_WORD_FMT " rdi " PC_WORD_FMT " rsp " PC_WORD_FMT " rbp " PC_WORD_FMT "\n",
+                c->Rsi, c->Rdi, c->Rsp, c->Rbp);
+#else
         fprintf(o, "registers: eax %08lx ebx %08lx ecx %08lx edx %08lx\n", (DWORD)c->Eax, (DWORD)c->Ebx,
                 (DWORD)c->Ecx, (DWORD)c->Edx);
         fprintf(o, "           esi %08lx edi %08lx esp %08lx ebp %08lx\n", (DWORD)c->Esi, (DWORD)c->Edi,
                 (DWORD)c->Esp, (DWORD)c->Ebp);
+#endif
         fprintf(o, "session log: %s\\scooby.log\n", log_directory());
         fprintf(o, "stack:\n");
-        DWORD* fp = (DWORD*)c->Ebp;
-        for (int i = 0; i < 48 && fp && !IsBadReadPtr(fp, 8); i++)
+        pc_word* fp = (pc_word*)(uintptr_t)PC_CONTEXT_FP(c);
+        for (int i = 0; i < 48 && fp && !IsBadReadPtr(fp, 2 * sizeof(pc_word)); i++)
         {
-            DWORD ret = fp[1];
+            pc_word ret = fp[1];
             log_frame(o, ret);
-            DWORD* next = (DWORD*)fp[0];
+            pc_word* next = (pc_word*)(uintptr_t)fp[0];
             if (next <= fp)
             {
                 break;
@@ -317,10 +346,11 @@ static LONG CALLBACK fp_trap_handler(EXCEPTION_POINTERS* ep)
         return EXCEPTION_CONTINUE_SEARCH;
     }
     CONTEXT* c = ep->ContextRecord;
-    static DWORD seen[256];
+    static pc_word seen[256];
     static int nseen;
     // Report addresses relative to the default image base so addr2line works.
-    DWORD ip = c->FloatSave.ErrorOffset - (DWORD)GetModuleHandleA(NULL) + 0x400000;
+    pc_word ip =
+        (pc_word)PC_FP_SAVE(c).ErrorOffset - (pc_word)(uintptr_t)GetModuleHandleA(NULL) + PC_IMAGE_BASE;
     int known = 0;
     for (int i = 0; i < nseen; i++)
     {
@@ -329,11 +359,11 @@ static LONG CALLBACK fp_trap_handler(EXCEPTION_POINTERS* ep)
     if (!known && nseen < 256)
     {
         seen[nseen++] = ip;
-        fprintf(stderr, "[fptrap] %s at 0x%08lx (status 0x%04lx top %lu)\n",
+        fprintf(stderr, "[fptrap] %s at 0x" PC_WORD_FMT " (status 0x%04lx top %lu)\n",
                 code == EXCEPTION_FLT_STACK_CHECK ? "stack fault" : "invalid op", ip,
-                c->FloatSave.StatusWord & 0xffff, (c->FloatSave.StatusWord >> 11) & 7);
+                PC_FP_SAVE(c).StatusWord & 0xffffu, (PC_FP_SAVE(c).StatusWord >> 11) & 7);
     }
-    c->FloatSave.StatusWord &= ~0x80ffu; // clear exception flags, ES and B
+    PC_FP_SAVE(c).StatusWord &= ~0x80ffu; // clear exception flags, ES and B
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
