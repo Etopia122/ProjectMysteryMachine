@@ -50,7 +50,8 @@ The decompilation and the two ports are separate builds:
 - `pc/` builds **Project: Mystery Machine**, the native Windows port
   (`scooby.exe` and `scooby_launcher.exe`). `sh pc/tools/build.sh` builds only
   this port; `python pc/tools/package.py` makes the asset-free
-  `ProjectMysteryMachine.zip` release archive.
+  `ProjectMysteryMachine <version> <arch>.zip` release archive (for example
+  `ProjectMysteryMachine 0.3.1 x86.zip`).
 - `n3ds/` builds the experimental New 3DS port (`.3dsx`/CIA). It has its own
   `n3ds/tools/rebuild.sh` and is never part of a PC release.
 
@@ -65,9 +66,14 @@ Releases
 ========
 
 Pushing a `v*` tag builds the PC release in `.github/workflows/pc-release.yml`,
-which opens a **draft** release carrying `ProjectMysteryMachine.zip`,
-`ProjectMysteryMachine.zip.sha256`, and the notes from
-`docs/releases/vX.Y.Z.md` plus a generated **Verifying the download** block.
+which opens a **draft** release carrying
+`ProjectMysteryMachine <version> <arch>.zip` (for example
+`ProjectMysteryMachine 0.3.1 x86.zip`), the matching `.sha256`, and the notes
+from `docs/releases/vX.Y.Z.md` plus a generated **Verifying the download**
+block. The architecture in the name is `x86` for the 32-bit build and `x64`
+for the 64-bit one, so both can be published side by side; `x86` is the
+released build, and the 64-bit port is still work in progress
+(`PC_ARCH=x64 sh pc/tools/build.sh`).
 Nothing is public until the draft is reviewed and published. The archive is
 reproducible from the same tag and MSYS2 toolchain: the programs carry no build
 timestamp or checkout path (FFmpeg's objects included, when

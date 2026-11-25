@@ -1,34 +1,47 @@
 #!/usr/bin/env python3
 # Check a packaged PC release: the launcher must be present, the game must be
 # present, and no game assets or disc images may be inside.
-# usage: python pc/tools/verify_release.py [build/dist/ProjectMysteryMachine.zip]
+# The archive and its top-level folder are named
+# "ProjectMysteryMachine <version> <arch>", so the folder name is read from the
+# archive instead of being assumed.
+# usage: python pc/tools/verify_release.py [ARCHIVE]
 import json, sys, zipfile
 from pathlib import Path
 
-archive = Path(sys.argv[1] if len(sys.argv) > 1 else 'build/dist/ProjectMysteryMachine.zip')
+if len(sys.argv) > 1:
+    archive = Path(sys.argv[1])
+else:
+    found = sorted(Path('build/dist').glob('ProjectMysteryMachine*.zip'))
+    if len(found) != 1:
+        raise SystemExit('usage: python pc/tools/verify_release.py ARCHIVE\n'
+                         'archives in build/dist: ' + (', '.join(p.name for p in found) or 'none'))
+    archive = found[0]
 if not archive.exists():
     raise SystemExit('%s does not exist' % archive)
 
-required = {
-    'ProjectMysteryMachine/scooby.exe',
-    'ProjectMysteryMachine/scooby_launcher.exe',
-    'ProjectMysteryMachine/SDL2.dll',
-    'ProjectMysteryMachine/libwinpthread-1.dll',
-    'ProjectMysteryMachine/README.txt',
-    'ProjectMysteryMachine/recomplauncher.json',
-    'ProjectMysteryMachine/licences/FAN-PROJECT-NOTICE.txt',
-}
 forbidden_suffixes = {'.iso', '.gcm', '.rvz', '.wia', '.ciso', '.gcz', '.dol', '.rel', '.hip', '.bik', '.aw', '.txd'}
-forbidden_roots = ('ProjectMysteryMachine/data/', 'ProjectMysteryMachine/game/', 'ProjectMysteryMachine/orig/')
 
 with zipfile.ZipFile(archive) as z:
     names = set(z.namelist())
+    roots = {n.split('/')[0] for n in names if '/' in n}
+    if len(roots) != 1:
+        raise SystemExit('the archive needs exactly one top-level folder, found %d' % len(roots))
+    root = roots.pop()
+    required = {root + '/' + name for name in (
+        'scooby.exe',
+        'scooby_launcher.exe',
+        'SDL2.dll',
+        'libwinpthread-1.dll',
+        'README.txt',
+        'recomplauncher.json',
+        'licences/FAN-PROJECT-NOTICE.txt',
+    )}
     missing = sorted(required - names)
     if missing:
         raise SystemExit('release is missing: ' + ', '.join(missing))
     # The launcher reads this beside the programs; a broken one is skipped and
     # players lose Easy Setup, so it has to parse.
-    manifest = json.loads(z.read('ProjectMysteryMachine/recomplauncher.json'))
+    manifest = json.loads(z.read(root + '/recomplauncher.json'))
 
 if manifest.get('format') != 1:
     raise SystemExit('recomplauncher.json: format must be 1')
@@ -36,6 +49,7 @@ if manifest.get('format') != 1:
 debug_exes = sorted(n for n in names if '_debug' in n.lower())
 if debug_exes:
     raise SystemExit('release contains a debug build: ' + ', '.join(debug_exes))
+forbidden_roots = tuple(root + '/' + p for p in ('data/', 'game/', 'orig/'))
 bad = sorted(n for n in names
              if n.lower().endswith(tuple(forbidden_suffixes)) or n.startswith(forbidden_roots))
 if bad:

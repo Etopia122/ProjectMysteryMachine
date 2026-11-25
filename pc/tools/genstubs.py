@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generate pc/src/stubs_gen.S: a placeholder definition for every symbol the
+# Generate <build>/stubs_gen.S: a placeholder definition for every symbol the
 # game library needs but nothing on PC provides yet, so the executable links.
 #   functions -> log the name once (pc_stub_hit) and return 0
 #   data      -> zeroed storage, sized from the decomp's symbols.txt
@@ -13,24 +13,57 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'build' / 'pc'
 
 
+def cache(key):
+    """A value from the CMake cache. The build knows which architecture and
+    which FFmpeg tree it uses, so this works for x86 and x64 alike."""
+    try:
+        text = (BUILD / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith(key + ':'):
+            return line.split('=', 1)[1]
+    return None
+
+
 def find_tool(name):
     exe = name + ('.exe' if os.name == 'nt' else '')
-    for prefix in (os.environ.get('MINGW_PREFIX'), 'C:/msys64/mingw32'):
+    # PATH first: build.sh puts the toolchain it configured with on it, and the
+    # x86 and x64 nm must not be mixed up.
+    found = shutil.which(exe) or shutil.which(name)
+    if found:
+        return Path(found)
+    for prefix in (os.environ.get('MINGW_PREFIX'), 'C:/msys64/mingw32', 'C:/msys64/mingw64'):
         if prefix:
             candidate = Path(prefix) / 'bin' / exe
             if candidate.exists():
                 return candidate
-    found = shutil.which(exe) or shutil.which(name)
-    if found:
-        return Path(found)
-    raise SystemExit('%s not found: run this from an MSYS2 mingw32 shell (or put its bin on PATH)' % name)
+    raise SystemExit('%s not found: run this from an MSYS2 shell with the port toolchain on PATH' % name)
 
 
 NM = find_tool('nm')
 CXXFILT = find_tool('c++filt')
+OBJDUMP = find_tool('objdump')
 BIN = NM.parent
 env = dict(os.environ, PATH=str(BIN) + os.pathsep + os.environ.get('PATH', ''))
-OUT = ROOT / 'pc' / 'src' / 'stubs_gen.S'
+
+
+def pointer_bits():
+    """32 or 64, read from the objects being stubbed. CMAKE_SIZEOF_VOID_P is
+    not always in the cache, and guessing wrong emits the wrong assembly."""
+    out = subprocess.run([str(OBJDUMP), '-f', str(BUILD / 'libscoobygame.a')],
+                         capture_output=True, text=True, env=env).stdout
+    if 'pe-x86-64' in out:
+        return 64
+    if 'pe-i386' in out:
+        return 32
+    return 64 if cache('CMAKE_SIZEOF_VOID_P') == '8' else 32
+
+
+BITS = pointer_bits()
+# In the build tree: the 32-bit and 64-bit builds must not share stubs, and the
+# checked-in pc/src/stubs_gen.S is only the bootstrap for a first configure.
+OUT = BUILD / 'stubs_gen.S'
 
 def nm(*args):
     return subprocess.run([str(NM), *args], capture_output=True, text=True, env=env).stdout
@@ -58,7 +91,7 @@ for o in objs:
 # this the FFmpeg calls in pc/src/fmv.cpp look missing and get stubbed, which
 # silently drops the codec code from the executable unless the shared
 # mingw-w64-i686-ffmpeg import libraries happen to be installed.
-ffmpeg_lib = ROOT / 'build' / 'ffmpeg' / 'install' / 'lib'
+ffmpeg_lib = Path(cache('PC_FFMPEG_DIR') or ROOT / 'build' / 'ffmpeg' / 'install') / 'lib'
 for library in sorted(ffmpeg_lib.glob('lib*.a')):
     for l in nm('-g', '--defined-only', str(library)).splitlines():
         parts = l.split()
@@ -71,7 +104,8 @@ libs = ['libmsvcrt.a', 'libstdc++.a', 'libgcc.a', 'libkernel32.a', 'libmingwex.a
         'crt2.o', 'crtbegin.o', 'crtend.o', 'libuser32.a', 'libgdi32.a', 'libopengl32.a', 'libwinmm.a',
         'libSDL2.dll.a', 'libSDL2.a', 'libavformat.dll.a', 'libavcodec.dll.a', 'libswscale.dll.a',
         'libswresample.dll.a', 'libavutil.dll.a']
-gcclib = next((BIN.parent / 'lib' / 'gcc' / 'i686-w64-mingw32').glob('*'), None)
+# PREFIX/lib/gcc/<triplet>/<version>: whichever toolchain is on PATH.
+gcclib = next((d for d in (BIN.parent / 'lib' / 'gcc').glob('*/*') if (d / 'libgcc.a').exists()), None)
 for name in libs:
     for d in [BIN.parent / 'lib', BIN.parent / 'i686-w64-mingw32' / 'lib', gcclib]:
         if d and (d / name).exists():
@@ -83,7 +117,9 @@ for name in libs:
 
 need = sorted(s for s in undefined if s not in defined and not s.startswith('__imp_'))
 
-# Data symbols and sizes from the decomp (C names carry a leading underscore on i386).
+# Data symbols and sizes from the decomp (C names carry a leading underscore on
+# i386). The sizes are the GameCube's: a 64-bit build needs the layouts widened,
+# which is part of the x64 port (pc/PORTING.md).
 sizes = {}
 for l in open(ROOT / 'config' / 'GIHE78' / 'symbols.txt'):
     m = re.match(r'(\S+) = \.\w+:0x\w+; // type:(\w+) size:0x(\w+)', l)
@@ -102,8 +138,15 @@ for i, s in enumerate(need):
     if is_data:
         data.append((s, max(size, 0x100)))
         continue
-    lines += ['    .globl %s' % s, '%s:' % s, '    pushl $Lname%d' % i, '    call _pc_stub_hit',
-              '    addl $4, %esp', '    xorl %eax, %eax', '    ret']
+    if BITS == 64:
+        # Windows x64: the name goes in rcx, and the call needs 32 bytes of
+        # shadow space (subq $40 keeps the stack 16-byte aligned).
+        lines += ['    .globl %s' % s, '%s:' % s, '    subq $40, %rsp',
+                  '    leaq Lname%d(%%rip), %%rcx' % i, '    call pc_stub_hit',
+                  '    addq $40, %rsp', '    xorl %eax, %eax', '    ret']
+    else:
+        lines += ['    .globl %s' % s, '%s:' % s, '    pushl $Lname%d' % i, '    call _pc_stub_hit',
+                  '    addl $4, %esp', '    xorl %eax, %eax', '    ret']
 lines.append('    .section .rdata,"dr"')
 for i, s in enumerate(need):
     lines.append('Lname%d: .asciz "%s"' % (i, demangled.get(s, s).replace('"', '')))
@@ -111,4 +154,5 @@ lines.append('    .bss')
 for s, size in data:
     lines += ['    .globl %s' % s, '    .balign 32', '%s: .space %d' % (s, size)]
 OUT.write_text('\n'.join(lines) + '\n')
-print('%d stubs (%d functions, %d data) -> %s' % (len(need), len(need) - len(data), len(data), OUT.relative_to(ROOT)))
+print('%d stubs for %d-bit (%d functions, %d data) -> %s' %
+      (len(need), BITS, len(need) - len(data), len(data), OUT))

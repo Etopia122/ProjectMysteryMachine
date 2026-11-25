@@ -28,7 +28,18 @@ native PC program. Game assets are not included: the player supplies their own d
 1. **Toolchain (installed).** Build 32-bit first (asset structs and RenderWare
    data assume 4-byte pointers): MSYS2 `mingw-w64-i686-gcc`, `-cmake`, `-SDL2`
    in `C:/msys64/mingw32`.
-   64-bit comes later, once pointer fields in asset layouts are handled.
+   The 64-bit build is being brought up beside it: `PC_ARCH=x64 sh
+   pc/tools/build.sh` uses `mingw64` and `build/pc-x64`, and CMake refuses a
+   64-bit configure unless `PC_EXPERIMENTAL_64BIT=ON` (which build.sh passes).
+   Pointer fields in the asset layouts still have to be widened, so the 64-bit
+   program is not a release build yet; the archive name carries the version and
+   the architecture (`ProjectMysteryMachine <version> x86.zip` / `x64.zip`).
+   The first stop is `pc/rw/rwcore.h`'s 22 `RW_ASSERT_LAYOUT` checks (for
+   example `RwGlobals.memoryFree` at 0x144, which is 0x248 with 8-byte
+   pointers), which pin the RenderWare structs to their 32-bit offsets.
+   `pc/tools/genstubs.py` already emits Windows x64 stubs (name in `rcx`, 32
+   bytes of shadow space); they assemble with mingw64, but nothing links or
+   runs until those layouts are widened.
 2. **Name the leftovers.** Resolve the `fn_*`/`lbl_*` placeholders to the real
    SDK/RW/game functions and data they stand for (the decomp's symbols.txt and asm).
 3. **Link with stubs (done).** `sh pc/tools/rebuild.sh` builds the game library
@@ -83,8 +94,9 @@ started from) for a caller that shows progress. The themed launcher uses a sideb
 Graphics, Controls, Launch options) and needs no extra art files; every button, checkbox and
 slider is drawn by the launcher itself.
 
-`python pc/tools/package.py` puts the release folder together in
-`build/dist/ProjectMysteryMachine` (+ .zip): both programs stripped, SDL2.dll,
+`python pc/tools/package.py` puts the release folder and archive together in
+`build/dist/ProjectMysteryMachine <version> <arch>` (+ `.zip`): both programs
+stripped, SDL2.dll,
 libwinpthread-1.dll, a read-me and the SDL2/FFmpeg/winpthread licences; no game
 data, and `recomplauncher.json` beside the programs, which
 `python pc/tools/verify_release.py` also requires (it must parse and be
