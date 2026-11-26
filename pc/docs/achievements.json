@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "game": "projectmysterymachine",
+  "source": "events",
+  "console": "",
+  "versions": ">=0.3.2",
+  "achievements": [
+    { "id": 1, "title": "The Mystery Begins", "description": "Start a new game.", "points": 5, "event": "new_game" },
+    { "id": 2, "title": "Scooby Snack!", "description": "Find your first snack.", "points": 5, "event": "first_snack" },
+    { "id": 3, "title": "Snack Attack", "description": "Collect 100 snacks.", "points": 10, "event": "snacks_100" },
+    { "id": 4, "title": "Snack Hoarder", "description": "Collect 1,000 snacks.", "points": 25, "event": "snacks_1000" },
+    { "id": 5, "title": "Every Last Crumb", "description": "Find every snack in one area.", "points": 10, "event": "area_perfect_1" },
+    { "id": 6, "title": "Neighbourhood Watch", "description": "Find every snack in ten areas.", "points": 25, "event": "areas_perfect_10" },
+    { "id": 7, "title": "Snack Sense", "description": "Find every snack in all 29 areas.", "points": 50, "event": "areas_perfect_all" },
+    { "id": 8, "title": "Monster Token", "description": "Find your first monster token.", "points": 5, "event": "first_token" },
+    { "id": 9, "title": "Rogues' Gallery", "description": "Collect 11 of the 21 monster tokens.", "points": 25, "event": "tokens_half" },
+    { "id": 10, "title": "Collector of Culprits", "description": "Collect all 21 monster tokens.", "points": 50, "event": "tokens_all" },
+    { "id": 11, "title": "A Clue!", "description": "Find your first clue.", "points": 5, "event": "first_clue" },
+    { "id": 12, "title": "Meddling Kids", "description": "Collect 10 clues.", "points": 10, "event": "clues_10" },
+    { "id": 13, "title": "Shortcut", "description": "Open a warp gate.", "points": 10, "event": "first_warp" },
+    { "id": 14, "title": "Master of Shortcuts", "description": "Open all 26 warp gates.", "points": 25, "event": "warps_all" },
+    { "id": 15, "title": "Well Equipped", "description": "Find an upgrade after the ones you start with.", "points": 5, "event": "first_upgrade" },
+    { "id": 16, "title": "Fully Kitted", "description": "Hold all 15 upgrades at once.", "points": 25, "event": "upgrades_all" },
+    { "id": 17, "title": "Home Theatre", "description": "See all 14 cutscenes.", "points": 25, "event": "all_cutscenes" },
+    { "id": 18, "title": "Unmasked!", "description": "Defeat the Mastermind.", "points": 50, "type": "win", "event": "beat_mastermind" },
+    { "id": 19, "title": "Ruh-Roh!", "description": "Lose ten lives in one area.", "points": 5, "bonus": true, "event": "deaths_10" },
+    { "id": 20, "title": "Jump Scare Veteran", "description": "Be scared fifty times in one area.", "points": 10, "bonus": true, "event": "scares_50" },
+    { "id": 21, "title": "Knight Fall", "description": "Defeat the Black Knight.", "points": 25, "event": "beat_black_knight" },
+    { "id": 22, "title": "Green Scream", "description": "Defeat the Green Ghost.", "points": 25, "event": "beat_green_ghost" },
+    { "id": 23, "title": "Walking the Plank", "description": "Defeat Redbeard.", "points": 25, "event": "beat_redbeard" }
+  ]
+}

@@ -3,7 +3,7 @@
 The game only names what happened: it sends a code event over a named pipe and
 the launcher maps the name to an achievement, shows the unlock and stores it.
 This opens that pipe itself, maps the names with the list in
-pc/docs/achievements.md, prints a line for each unlock and keeps them in
+pc/docs/achievements.json, prints a line for each unlock and keeps them in
 build/pc/achievements/unlocks.json, so an achievement unlocks once. A loaded
 save or a cheat marks the unlocks after it casual, as the launcher does.
 
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'pc'
 
-DOCS = ROOT / 'pc' / 'docs' / 'achievements.md'
+LIST = ROOT / 'pc' / 'docs' / 'achievements.json'
 PROGRESS = BUILD / 'achievements' / 'unlocks.json'
 
 # Where the code names an event: an argument to pc_achievements_event, a row of

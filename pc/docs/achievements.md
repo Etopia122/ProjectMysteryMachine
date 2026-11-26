@@ -65,7 +65,8 @@ line per unlock (`* Knight Fall  +25  (30/455)`), and keeps the unlocks in
 `build/pc/achievements/unlocks.json`, so each unlocks once and a later run shows
 what is left (`--reset` forgets them). The switches in the environment are
 passed to the game, so a run can also start in a boss scene. The names come from
-the list below, so the stand-in and the real list cannot drift apart.
+`pc/docs/achievements.json`, so the stand-in and the real list cannot drift
+apart.
 `--check` compares that list with the events the code fires, both ways (a row
 nothing fires, a name the code fires that the list lacks), and exits non-zero on
 a mismatch; `pc/tools/package.py` runs it before it builds the archive, so a
@@ -243,41 +244,16 @@ left out rather than becoming a row no one can watch fill.
 
 ## The list RecompLauncher hosts (format)
 
-Events lists are the format in the SDK's `docs/SPEC.md`: one entry per
-achievement, with `event` naming the code event. The entries for what is wired
-today, to paste into the full list:
+The list is [`achievements.json`](achievements.json): events lists are the
+format in the SDK's `docs/SPEC.md`, one entry per achievement, with `event`
+naming the code event. `console` is empty because nothing here reads console
+memory. `beat_mastermind` is the one `win`, so Beaten is the Mastermind; rows 19
+and 20 are `bonus`, so they count for points but not for Mastered. There is no
+`copies` entry: that field lists the game copies memory rules were checked on,
+and these rules check nothing on the disc. `versions` starts at the first build
+with all 23 events: the released 0.3.1 fires 12 of them, so a list sent to it
+would show rows that can never unlock.
 
-```json
-{
-  "format": 1,
-  "game": "<catalog id>",
-  "source": "events",
-  "console": "",
-  "copies": 1,
-  "achievements": [
-    { "id": 1, "title": "The Mystery Begins", "description": "Start a new game.", "points": 5, "event": "new_game" },
-    { "id": 2, "title": "Scooby Snack!", "description": "Find your first snack.", "points": 5, "event": "first_snack" },
-    { "id": 3, "title": "Snack Attack", "description": "Collect 100 snacks.", "points": 10, "event": "snacks_100" },
-    { "id": 4, "title": "Snack Hoarder", "description": "Collect 1,000 snacks.", "points": 25, "event": "snacks_1000" },
-    { "id": 5, "title": "Every Last Crumb", "description": "Find every snack in one area.", "points": 10, "event": "area_perfect_1" },
-    { "id": 6, "title": "Neighbourhood Watch", "description": "Find every snack in ten areas.", "points": 25, "event": "areas_perfect_10" },
-    { "id": 7, "title": "Snack Sense", "description": "Find every snack in all 29 areas.", "points": 50, "event": "areas_perfect_all" },
-    { "id": 8, "title": "Monster Token", "description": "Find your first monster token.", "points": 5, "event": "first_token" },
-    { "id": 9, "title": "Rogues' Gallery", "description": "Collect 11 of the 21 monster tokens.", "points": 25, "event": "tokens_half" },
-    { "id": 10, "title": "Collector of Culprits", "description": "Collect all 21 monster tokens.", "points": 50, "event": "tokens_all" },
-    { "id": 11, "title": "A Clue!", "description": "Find your first clue.", "points": 5, "event": "first_clue" },
-    { "id": 12, "title": "Meddling Kids", "description": "Collect 10 clues.", "points": 10, "event": "clues_10" },
-    { "id": 13, "title": "Shortcut", "description": "Open a warp gate.", "points": 10, "event": "first_warp" },
-    { "id": 14, "title": "Master of Shortcuts", "description": "Open all 26 warp gates.", "points": 25, "event": "warps_all" },
-    { "id": 15, "title": "Well Equipped", "description": "Find an upgrade after the ones you start with.", "points": 5, "event": "first_upgrade" },
-    { "id": 16, "title": "Fully Kitted", "description": "Hold all 15 upgrades at once.", "points": 25, "event": "upgrades_all" },
-    { "id": 17, "title": "Home Theatre", "description": "See all 14 cutscenes.", "points": 25, "event": "all_cutscenes" },
-    { "id": 18, "title": "Unmasked!", "description": "Defeat the Mastermind.", "points": 50, "event": "beat_mastermind" },
-    { "id": 19, "title": "Ruh-Roh!", "description": "Lose ten lives in one area.", "points": 5, "event": "deaths_10" },
-    { "id": 20, "title": "Jump Scare Veteran", "description": "Be scared fifty times in one area.", "points": 10, "event": "scares_50" },
-    { "id": 21, "title": "Knight Fall", "description": "Defeat the Black Knight.", "points": 25, "event": "beat_black_knight" },
-    { "id": 22, "title": "Green Scream", "description": "Defeat the Green Ghost.", "points": 25, "event": "beat_green_ghost" },
-    { "id": 23, "title": "Walking the Plank", "description": "Defeat Redbeard.", "points": 25, "event": "beat_redbeard" }
-  ]
-}
-```
+The emulator reads this file, so the stand-in, `--check` and packaging all use
+that one copy.
+

@@ -15,7 +15,7 @@
 # way past it.
 # The achievement list is checked too (pc/tools/achievements_emulator.py
 # --check): the events the code fires have to match the rows in
-# pc/docs/achievements.md, or a row could never unlock. That check needs no
+# pc/docs/achievements.json, or a row could never unlock. That check needs no
 # disc, so --no-captures does not skip it.
 import argparse, hashlib, os, re, shutil, struct, subprocess, sys, zipfile
 from pathlib import Path
@@ -234,7 +234,7 @@ print('achievement check: pc/tools/achievements_emulator.py --check', flush=True
 achievements = subprocess.run(
     [sys.executable, str(Path(__file__).with_name('achievements_emulator.py')), '--check'])
 if achievements.returncode != 0:
-    raise SystemExit('the achievement list and the code disagree: fix the names in pc/docs/achievements.md')
+    raise SystemExit('the achievement list and the code disagree: fix the names in pc/docs/achievements.json')
 if not args.no_captures:
     data = Path(os.environ.get('SCOOBY_DATA') or Path(__file__).resolve().parents[2] / 'game' / 'files')
     if not data.is_dir():
