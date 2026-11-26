@@ -266,7 +266,6 @@ def run_with_launcher(exe, ini, seconds):
         'RL_SESSION': launcher.name,
         'PC_SNACKS': '12:1',
         'PC_TOKENS': '13:21',
-
         'PC_ALLWARPS': '15',
         'PC_UPGRADES': '16',
         'PC_DEATHS': '17:10',
