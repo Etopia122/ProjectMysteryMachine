@@ -52,8 +52,9 @@ the watcher, so it is not repeated there.
 
 Still to do before the list goes out:
 
-- `rl_ach_set_info(game_id, version)` once the game has its RecompLauncher
-  listing (the launcher only notes a hello without an id).
+- The id `rl_ach_set_info` sends (`projectmysterymachine`, version `0.3.1`)
+  must match the RecompLauncher catalog entry and the list's `game` once the
+  game is listed; the launcher only notes a hello until then.
 
 ## Playing with a local stand-in
 
@@ -65,6 +66,9 @@ line per unlock (`* Knight Fall  +25  (30/455)`), and keeps the unlocks in
 what is left (`--reset` forgets them). The switches in the environment are
 passed to the game, so a run can also start in a boss scene. The names come from
 the list below, so the stand-in and the real list cannot drift apart.
+`--check` compares that list with the events the code fires, both ways (a row
+nothing fires, a name the code fires that the list lacks), and exits non-zero on
+a mismatch, so a rename cannot ship silently.
 
 ## Testing
 

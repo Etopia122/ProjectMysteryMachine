@@ -59,8 +59,10 @@ extern "C" void pc_achievements_init()
         return;
     }
     started = true;
-    // No catalog id yet: the launcher only notes a hello without one. Add it
-    // (rl_ach_set_info) once the game has its RecompLauncher listing.
+    // The recomp's RecompLauncher id and the build its unlocks came from: the
+    // launcher ties a session to its catalog entry with them, and the list is
+    // hosted under the same id (pc/docs/achievements.md).
+    rl_ach_set_info("projectmysterymachine", "0.3.1");
     if (rl_ach_init("", NULL, NULL))
     {
         pc_log("[ach] connected to RecompLauncher");

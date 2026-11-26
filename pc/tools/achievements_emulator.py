@@ -8,6 +8,7 @@ build/pc/achievements/unlocks.json, so an achievement unlocks once. A loaded
 save or a cheat marks the unlocks after it casual, as the launcher does.
 
     python pc/tools/achievements_emulator.py           # play, unlocks shown
+    python pc/tools/achievements_emulator.py --check   # list against the code
     python pc/tools/achievements_emulator.py --reset   # forget them first
 
 It starts scooby.exe itself; switches already in the environment (PC_SCENE,
@@ -26,11 +27,49 @@ from fake_launcher import BUILD, ROOT, Launcher, executable, stop
 DOCS = ROOT / 'pc' / 'docs' / 'achievements.md'
 PROGRESS = BUILD / 'achievements' / 'unlocks.json'
 
+# Where the code names an event: an argument to pc_achievements_event, a row of
+# a watcher's milestone table, or a boss name the helper returns.
+EVENT_CALL = re.compile(r'pc_achievements_event\(\s*"([a-z0-9_]+)"\s*\)')
+MILESTONE = re.compile(r'\{\s*\d+\s*,\s*"([a-z0-9_]+)"\s*,\s*(?:true|false)\s*\}')
+BOSS_NAME = re.compile(r'return\s+"(beat_[a-z0-9_]+)"\s*;')
+
+
+def read(path):
+    return path.read_text(encoding='utf-8', errors='replace')
+
+
+def code_events():
+    """Every event the game can fire, read from the code that fires it."""
+    names = set()
+    for folder in (ROOT / 'pc' / 'src', ROOT / 'src' / 'Game'):
+        for path in sorted(folder.glob('*.cpp')):
+            names.update(EVENT_CALL.findall(read(path)))
+    # These two do not pass a literal at the call: the watchers point at a table
+    # row and the bosses' names come back from pc_boss_event.
+    names.update(MILESTONE.findall(read(ROOT / 'pc' / 'src' / 'achievements.cpp')))
+    names.update(BOSS_NAME.findall(read(ROOT / 'src' / 'Game' / 'zEntVillain.cpp')))
+    return names
+
+
+def check():
+    """The hosted list and the code must name the same events, both ways.
+
+    A listed event nothing fires is a row that can never unlock; a fired event
+    the list does not have is a name the launcher ignores.
+    """
+    listed = {a['event']: a['title'] for a in load_list()}
+    fired = code_events()
+    for event in sorted(set(listed) - fired):
+        print('listed but nothing fires it: %s (%s)' % (event, listed[event]))
+    for event in sorted(fired - set(listed)):
+        print('fired but not in the list: %s' % event)
+    print('%d listed, %d in the code' % (len(listed), len(fired)))
+    return set(listed) == fired
+
 
 def load_list():
     """The achievements the launcher would host, from their one copy in the docs."""
-    text = DOCS.read_text(encoding='utf-8')
-    block = re.search(r'```json\r?\n(.*?)```', text, re.S)
+    block = re.search(r'```json\r?\n(.*?)```', read(DOCS), re.S)
     if not block:
         raise SystemExit('%s: no json block' % DOCS)
     return json.loads(block.group(1))['achievements']
@@ -61,6 +100,8 @@ def new_messages(launcher, seen):
 
 
 def main():
+    if '--check' in sys.argv[1:]:
+        raise SystemExit(0 if check() else 1)
     if '--reset' in sys.argv[1:]:
         PROGRESS.unlink(missing_ok=True)
 
@@ -89,7 +130,8 @@ def main():
             for m in messages:
                 kind = m.get('t')
                 if kind == 'hello':
-                    print('  -- game connected (sdk %s)' % m.get('sdk'))
+                    info = ', '.join('%s %s' % (k, m[k]) for k in ('game', 'version') if m.get(k))
+                    print('  -- game connected (sdk %s%s)' % (m.get('sdk'), ', ' + info if info else ''))
                 elif kind == 'casual':
                     casual = m.get('reason') or 'cheat'
                     print('  -- ranked off: %s; unlocks from here are casual' % casual)
