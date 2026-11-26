@@ -232,8 +232,13 @@ game.
 
 ### Left out
 
-Puzzle pieces are readable one letter at a time (13 `zVar` callbacks), so they
-make a poor single achievement and are better as a list of 13 or left out.
+The 13 "puzzle piece" variables are not a collectible a player sees. Each one is
+`levelStats[i].clues >= levelStats[i].clues_tot`, where the total is the same 50
+for every level in `sLevelTable` (`zScene.cpp`) and the letters are the scene
+prefixes (`F001` for Fishing Village, `E00x` for the Hedge Maze), not level
+names. Those totals are the only thing the piece variables read, and nothing in
+the code or the assets draws a puzzle (no screen, no puzzle asset), so they are
+left out rather than becoming a row no one can watch fill.
 
 ## The list RecompLauncher hosts (format)
 
