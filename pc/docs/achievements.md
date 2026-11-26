@@ -15,8 +15,8 @@ and the list can be fixed without a new build.
 | Transport | events: the game fires a name, the list maps it to an achievement |
 | Start-up | `pc_achievements_init()` in `pc/src/main.cpp`, before the game boots |
 | Per frame | `pc_achievements_frame()` from `pc_events_pump()` |
-| Events fired | `new_game` (`zMain.cpp`, the new-game branch, not a load) and, from the watchers in `pc/src/achievements.cpp`, `first_snack`, `snacks_100`, `snacks_1000`, `area_perfect_1`, `areas_perfect_10`, `areas_perfect_all`, `first_token`, `tokens_half`, `tokens_all`, `first_clue`, `clues_10`, `first_warp`, `warps_all`, `first_upgrade`, `upgrades_all`, `all_cutscenes`, `beat_mastermind`, `deaths_10`, `scares_50` |
-| Fairness | `rl_ach_save_loaded()` on a successful load (`zSaveLoad.cpp`); `rl_ach_casual()` when the debug menu opens (`debug_menu.cpp`), when a retail pad cheat runs (`zGame.cpp`: the warp gate, all powerups, credits and all movies codes), or when a `PC_*` switch that changes the game is set (`debug_hooks.cpp`: `PC_SCENE`, `PC_WARP`, `PC_PORTAL`, `PC_TELEPORT`, `PC_FORCESAVE`, `PC_ALLWARPS`, `PC_UPGRADES`, `PC_WARPSEEN`, `PC_EVENT`, `PC_BOSSDMG`, `PC_HURT`, `PC_MENU`, `PC_SNACKS`, `PC_TOKENS`, `PC_AREAS`, `PC_CLUES`, `PC_DEATHS`, `PC_SCARES`, `PC_CUTSCENES`, `PC_SAVELOAD`, `PC_MASTERMIND`) |
+| Events fired | `new_game` (`zMain.cpp`, the new-game branch, not a load) and, from the watchers in `pc/src/achievements.cpp`, `first_snack`, `snacks_100`, `snacks_1000`, `area_perfect_1`, `areas_perfect_10`, `areas_perfect_all`, `first_token`, `tokens_half`, `tokens_all`, `first_clue`, `clues_10`, `first_warp`, `warps_all`, `first_upgrade`, `upgrades_all`, `all_cutscenes`, `beat_mastermind`, `deaths_10`, `scares_50`, and `beat_black_knight`, `beat_green_ghost`, `beat_redbeard` from the villains' death goal in `zEntVillain.cpp` |
+| Fairness | `rl_ach_save_loaded()` on a successful load (`zSaveLoad.cpp`); `rl_ach_casual()` when the debug menu opens (`debug_menu.cpp`), when a retail pad cheat runs (`zGame.cpp`: the warp gate, all powerups, credits and all movies codes), or when a `PC_*` switch that changes the game is set (`debug_hooks.cpp`: `PC_SCENE`, `PC_WARP`, `PC_PORTAL`, `PC_TELEPORT`, `PC_FORCESAVE`, `PC_ALLWARPS`, `PC_UPGRADES`, `PC_WARPSEEN`, `PC_EVENT`, `PC_BOSSDMG`, `PC_BOSSKILL`, `PC_HURT`, `PC_MENU`, `PC_SNACKS`, `PC_TOKENS`, `PC_AREAS`, `PC_CLUES`, `PC_DEATHS`, `PC_SCARES`, `PC_CUTSCENES`, `PC_SAVELOAD`, `PC_MASTERMIND`) |
 
 Everything is behind the SDK's own check for `RL_SESSION`: started by hand, or
 by a launcher that has gone away, there is no channel, every call returns
@@ -45,6 +45,11 @@ progress the player made, saved or not, so a load catches up once (and
 screen's own count of areas with every snack found (so `area 0`, whose totals
 are 999, never counts).
 
+The three bosses are not counters: `zEntVillain.cpp` fires their event in the
+villains' own death goal (`ZVIL_GOAL_DIE`), which is where both the fight and a
+level's scripted kill end. The Mastermind keeps its `zVar` flag and fires from
+the watcher, so it is not repeated there.
+
 Still to do before the list goes out:
 
 - `rl_ach_set_info(game_id, version)` once the game has its RecompLauncher
@@ -53,7 +58,7 @@ Still to do before the list goes out:
 ## Testing
 
 `pc/tools/fake_launcher.py` plays the launcher's side of the channel over the
-Windows named pipe and checks seven runs: with a launcher (it must see `hello`,
+Windows named pipe and checks eight runs: with a launcher (it must see `hello`,
 answer the list, the `new_game` event, `first_snack` once `PC_SNACKS` collects a
 snack mid-game, `first_token`, `tokens_half` and `tokens_all` once `PC_TOKENS`
 gives the 21 tokens, `first_clue` and `clues_10` once `PC_CLUES` gives 10 clues,
@@ -73,13 +78,16 @@ show that a give switch is listed); with only `PC_MASTERMIND` set, which must
 report `beat_mastermind` and also name itself as the casual switch; with
 `PC_SAVELOAD` and a card folder of its own, which must write slot 0 and read it
 back, report `save_loaded` once and leave a card file holding the level it was
-written in; with the pad, in three processes, which saves slot 0 at a Mystery
-Machine save point, saves over it through the overwrite prompt, and then loads
+written in; with each boss scene (`O008` the Black Knight, `G009` the Green
+Ghost and `W028` Redbeard) and `PC_BOSSKILL`, in one process per boss, which
+must report that boss's event and name the switch as the casual one; with the
+pad, in three processes, which saves slot 0 at a Mystery Machine save point,
+saves over it through the overwrite prompt, and then loads
 it from the title's Load Game option, and the loaded level must hold the snacks
 the second save was written with; without `RL_SESSION`; and with
 `RL_SESSION` naming a pipe nobody is serving. The same run without those
 switches reports only `new_game`, which is what shows the watchers react to the
-counters rather than to state that was already true. All 20 rows are exercised
+counters rather than to state that was already true. All 23 rows are exercised
 by these runs.
 
 `PC_SAVELOAD` saves and loads through `zSaveLoad_SaveGame()` and
@@ -175,9 +183,12 @@ the map screen and the save file use. `snacks_tot`, `Inv_Mtokens` and
 | 18 | `beat_mastermind` | Unmasked! | 50 | the Mastermind is beaten (**Beaten**) | `zVarEntryCB_eVareVarDefeatedMM() >= 1` — **wired** |
 | 19 | `deaths_10` | Ruh-Roh! | 5 | ten lives lost in one area (bonus) | `globals.stats.deaths_sum >= 10`, the tally kept with the area — **wired** |
 | 20 | `scares_50` | Jump Scare Veteran | 10 | fifty scares in one area (bonus) | `globals.stats.scares_sum >= 50`, the same way — **wired** |
+| 21 | `beat_black_knight` | Knight Fall | 25 | the Black Knight is defeated | the villains' death goal (`ZVIL_GOAL_DIE`) in `zEntVillain.cpp`, subtype 41 — **wired** |
+| 22 | `beat_green_ghost` | Green Scream | 25 | the Green Ghost is defeated | the same goal, subtype 42 — **wired** |
+| 23 | `beat_redbeard` | Walking the Plank | 25 | Redbeard is defeated | the same goal, subtype 43 — **wired** |
 
-Wired today: rows 1–20, through `new_game` in `zMain.cpp` and the watchers in
-`pc/src/achievements.cpp`.
+Wired today: rows 1–23, through `new_game` in `zMain.cpp`, the watchers in
+`pc/src/achievements.cpp` and the villains' death goal in `zEntVillain.cpp`.
 
 Notes on the numbers: 21 monster tokens (`Inv_Mtokens[0]` bits 0–20), 26 warp
 gates (`zWarpPointTable`), 29 real areas (`sAreaTable`), 14 cutscenes
@@ -204,13 +215,10 @@ and `zSceneLoad` restores them on re-entry, zeroing them for an area with no
 saved block, so those two achievements count within one area, not across the
 game.
 
-### Left out until the game exposes them
+### Left out
 
-Per-boss achievements (Black Knight, Green Ghost, Redbeard) need one small
-`PC_PORT` hook where a villain dies in `zEntVillain.cpp`; only the Mastermind's
-defeat is readable today, through the `zVar` table. Puzzle pieces are readable
-one letter at a time (13 `zVar` callbacks), so they make a poor single
-achievement and are better as a list of 13 or left out.
+Puzzle pieces are readable one letter at a time (13 `zVar` callbacks), so they
+make a poor single achievement and are better as a list of 13 or left out.
 
 ## The list RecompLauncher hosts (format)
 
@@ -245,7 +253,10 @@ today, to paste into the full list:
     { "id": 17, "title": "Home Theatre", "description": "See all 14 cutscenes.", "points": 25, "event": "all_cutscenes" },
     { "id": 18, "title": "Unmasked!", "description": "Defeat the Mastermind.", "points": 50, "event": "beat_mastermind" },
     { "id": 19, "title": "Ruh-Roh!", "description": "Lose ten lives in one area.", "points": 5, "event": "deaths_10" },
-    { "id": 20, "title": "Jump Scare Veteran", "description": "Be scared fifty times in one area.", "points": 10, "event": "scares_50" }
+    { "id": 20, "title": "Jump Scare Veteran", "description": "Be scared fifty times in one area.", "points": 10, "event": "scares_50" },
+    { "id": 21, "title": "Knight Fall", "description": "Defeat the Black Knight.", "points": 25, "event": "beat_black_knight" },
+    { "id": 22, "title": "Green Scream", "description": "Defeat the Green Ghost.", "points": 25, "event": "beat_green_ghost" },
+    { "id": 23, "title": "Walking the Plank", "description": "Defeat Redbeard.", "points": 25, "event": "beat_redbeard" }
   ]
 }
 ```

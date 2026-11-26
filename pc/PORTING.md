@@ -185,7 +185,8 @@ Debug switches (environment): `PC_SCENE=I001` starts New Game in that scene
 `PC_PORTAL=<sec>:<n>` takes the n-th portal of the current scene,
 `PC_WARP=<sec>:<scene>` warps like the menu, `PC_EVENT=<sec>:NAME:event;...` sends
 events to objects, `PC_ENTINFO=<sec>:NAME` logs an entity's state, `PC_BOSSDMG=<sec>`
-forces boss damage, `PC_HURT=<sec>` damages Scooby, `PC_NOMODELCULL=1` draws every model, `PC_GEOLOG=<verts>` logs
+forces boss damage, `PC_BOSSKILL=<sec>` kills the scene's boss (the achievement
+harness), `PC_HURT=<sec>` damages Scooby, `PC_NOMODELCULL=1` draws every model, `PC_GEOLOG=<verts>` logs
 models with that vertex count, `PC_MENU=main|levels` opens the menu,
 `PC_FORCESAVE=<sec>` opens the save screen, `PC_POSLOG=1` logs the position each
 second, `PC_PROBE=<sec>:x0,z0,x1,z1,n` casts vertical rays (all worlds),

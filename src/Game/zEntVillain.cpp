@@ -26,6 +26,12 @@
 #include "xserializer.h"
 #include "zEnt.h"
 
+#ifdef PC_PORT
+// Recomp Achievements (pc/src/achievements.cpp): a boss's defeat is the death
+// goal below, which is where the fight and a level's own kill both end.
+extern "C" void pc_achievements_event(const char* name);
+#endif
+
 #ifndef NULL
 #define NULL 0
 #endif
@@ -5739,6 +5745,27 @@ static inline void VILN_sceneBegin()
     }
 }
 
+#ifdef PC_PORT
+// Recomp Achievements harness (PC_BOSSKILL): sends the scene's boss the event a
+// level's script uses to kill a villain (0x25, "kill self"), so each boss row
+// can be exercised without playing the fight. That event enters the same death
+// goal the fight does. Returns the boss subtype, or 0 for a scene without one.
+extern "C" int pc_dbg_kill_boss()
+{
+    for (signed int i = 0; i < g_npccnt; i++)
+    {
+        st_zEntVillain* vil = &g_npcpool[i];
+        if (vil->asset && vil->asset->subtype >= eEntVillainBossBlackKnight &&
+            vil->asset->subtype <= eEntVillainBossRedbeard)
+        {
+            zEntEvent(vil, vil, 0x25);
+            return vil->asset->subtype;
+        }
+    }
+    return 0;
+}
+#endif
+
 static inline void VILN_clearDirectives(st_zEntVillain* vil)
 {
     vil->flg_misc &= ~0x20000000;
@@ -7887,6 +7914,25 @@ static signed int VILN_std_trangoal(st_zEntVillain* vil, st_STIMULUS_CONTEXT_DAT
             vil->tgt_stat = 0;
             zEntEvent(vil, vil, 0x24);
             VPAR_emit_partype(vil, (en_VPAR_EMITTER_ROLE)9, dt);
+#ifdef PC_PORT
+            // Recomp Achievements: the game's three bosses all die through this
+            // goal (the Mastermind has its own flag in zVar). Firing a name is
+            // safe more than once: the launcher unlocks an achievement once.
+            switch (vil->asset->subtype)
+            {
+            case eEntVillainBossBlackKnight:
+                pc_achievements_event("beat_black_knight");
+                break;
+            case eEntVillainBossGreenGhost:
+                pc_achievements_event("beat_green_ghost");
+                break;
+            case eEntVillainBossRedbeard:
+                pc_achievements_event("beat_redbeard");
+                break;
+            default:
+                break;
+            }
+#endif
             break;
         case ZVIL_STIM_EXITGOAL:
             zEntEvent(vil, vil, 0xEF);

@@ -5,7 +5,7 @@ Unix socket. The Windows build of the game opens the named pipe that
 ``RL_SESSION`` names instead, so this speaks the same protocol over that pipe
 and checks the same kinds of message.
 
-Seven runs, all of them the game starting a new game (``PC_AUTOPAD`` presses
+Eight runs, all of them the game starting a new game (``PC_AUTOPAD`` presses
 Start then A, as the capture check does):
 
 1. With a launcher: it must send ``hello``, answer the list, and then report the
@@ -22,9 +22,12 @@ Start then A, as the capture check does):
    then saved over through its overwrite prompt (which starts on NO), and a
    third run at the title chooses Load Game and that slot; the level that comes
    back holds the snacks the second save had.
-6. Without ``RL_SESSION``, as when a player starts scooby.exe by hand: no
+6. With a boss scene and ``PC_BOSSKILL``, one process per boss: the scene's own
+   kill event puts the boss in its death goal and the launcher hears the
+   boss's achievement (Black Knight, Green Ghost, Redbeard).
+7. Without ``RL_SESSION``, as when a player starts scooby.exe by hand: no
    channel, the game runs normally.
-7. With ``RL_SESSION`` naming a pipe nobody serves: the same, without waiting.
+8. With ``RL_SESSION`` naming a pipe nobody serves: the same, without waiting.
 
 usage: python pc/tools/fake_launcher.py [exe] [--seconds N]
 """
@@ -507,6 +510,41 @@ def run_save_screen_load(exe, ini, seconds):
     return ok
 
 
+def run_bosses(exe, ini, seconds):
+    """Each boss is defeated through its death goal and the launcher hears it.
+
+    The boss scenes are the ones whose music the game picks (zMusic.cpp): O008
+    the Black Knight, G009 the Green Ghost and W028 Redbeard. PC_BOSSKILL sends
+    the scene's boss the event a level's script uses to kill a villain, which
+    enters the same death goal the fight ends in. One process per boss, each
+    with its own launcher, because a run holds one pipe.
+    """
+    ok = True
+    for scene, wanted in (('O008', 'beat_black_knight'),
+                          ('G009', 'beat_green_ghost'),
+                          ('W028', 'beat_redbeard')):
+        launcher = Launcher()
+        log = log_path()
+        offset = log_size(log) if log else 0
+        print('run: %s, %s with PC_BOSSKILL' % (exe.name, scene))
+        proc = start(exe, ini, {'RL_SESSION': launcher.name, 'PC_BOSSKILL': '12',
+                                'PC_SCENE': scene}, scene=False)
+        beat = launcher.wait_event(wanted, seconds)
+        time.sleep(0.5)  # let anything queued arrive
+        stop(proc)
+        events = launcher.events()
+        launcher.close()
+        text = log_since(log, offset) if log else ''
+        print('events:   %s' % (', '.join(events) or '(none)'))
+        if not beat:
+            print('FAIL: the boss died but the watcher did not report %s' % wanted)
+            ok = False
+        if log and '[debug] boss ' not in text:
+            print('FAIL: PC_BOSSKILL never ran (no "boss killed" line in the log)')
+            ok = False
+    return ok
+
+
 def run_without_launcher(exe, ini, seconds, session):
     log = log_path()
     offset = log_size(log) if log else 0
@@ -551,6 +589,7 @@ def main():
     results.append(('beat the Mastermind', run_mastermind(exe, ini, seconds)))
     results.append(('save and reload', run_save_load(exe, ini, seconds)))
     results.append(('save screen and load', run_save_screen_load(exe, ini, seconds)))
+    results.append(('boss defeats', run_bosses(exe, ini, seconds)))
     results.append(('without a launcher', run_without_launcher(
         exe, ini, 20, None)))
     results.append(('launcher gone', run_without_launcher(
