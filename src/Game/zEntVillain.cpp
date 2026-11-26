@@ -5746,6 +5746,24 @@ static inline void VILN_sceneBegin()
 }
 
 #ifdef PC_PORT
+// Recomp Achievements: the game's three bosses all die through the death goal
+// below, where both the fight and a level's own kill end (the Mastermind has its
+// own flag in zVar). NULL for everyone else.
+static const char* pc_boss_event(signed int subtype)
+{
+    switch (subtype)
+    {
+    case eEntVillainBossBlackKnight:
+        return "beat_black_knight";
+    case eEntVillainBossGreenGhost:
+        return "beat_green_ghost";
+    case eEntVillainBossRedbeard:
+        return "beat_redbeard";
+    default:
+        return NULL;
+    }
+}
+
 // Recomp Achievements harness (PC_BOSSKILL): sends the scene's boss the event a
 // level's script uses to kill a villain (0x25, "kill self"), so each boss row
 // can be exercised without playing the fight. That event enters the same death
@@ -5755,8 +5773,7 @@ extern "C" int pc_dbg_kill_boss()
     for (signed int i = 0; i < g_npccnt; i++)
     {
         st_zEntVillain* vil = &g_npcpool[i];
-        if (vil->asset && vil->asset->subtype >= eEntVillainBossBlackKnight &&
-            vil->asset->subtype <= eEntVillainBossRedbeard)
+        if (vil->asset && pc_boss_event(vil->asset->subtype))
         {
             zEntEvent(vil, vil, 0x25);
             return vil->asset->subtype;
@@ -7915,22 +7932,11 @@ static signed int VILN_std_trangoal(st_zEntVillain* vil, st_STIMULUS_CONTEXT_DAT
             zEntEvent(vil, vil, 0x24);
             VPAR_emit_partype(vil, (en_VPAR_EMITTER_ROLE)9, dt);
 #ifdef PC_PORT
-            // Recomp Achievements: the game's three bosses all die through this
-            // goal (the Mastermind has its own flag in zVar). Firing a name is
-            // safe more than once: the launcher unlocks an achievement once.
-            switch (vil->asset->subtype)
+            // Recomp Achievements: firing a name more than once is safe, the
+            // launcher unlocks an achievement once.
+            if (const char* event = pc_boss_event(vil->asset->subtype))
             {
-            case eEntVillainBossBlackKnight:
-                pc_achievements_event("beat_black_knight");
-                break;
-            case eEntVillainBossGreenGhost:
-                pc_achievements_event("beat_green_ghost");
-                break;
-            case eEntVillainBossRedbeard:
-                pc_achievements_event("beat_redbeard");
-                break;
-            default:
-                break;
+                pc_achievements_event(event);
             }
 #endif
             break;

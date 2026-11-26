@@ -203,14 +203,15 @@ extern "C" void pc_debug_hooks_frame()
         }
     }
     // Debug: PC_BOSSKILL=<seconds> kills the boss in the scene through the death
-    // event a level's script uses (the per-boss achievements' harness).
+    // event a level's script uses (the per-boss achievements' harness). Like the
+    // give switches, it waits until the scene it acts on is running.
     static const char* bossKill = getenv("PC_BOSSKILL");
     if (bossKill && pc_ticks_ms() >= (unsigned int)(atof(bossKill) * 1000))
     {
-        bossKill = NULL;
         int subtype = pc_dbg_kill_boss();
         if (subtype)
         {
+            bossKill = NULL;
             pc_log("[debug] boss %d killed", subtype);
         }
     }
