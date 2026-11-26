@@ -547,6 +547,37 @@ def run_bosses(exe, ini, seconds):
     return ok
 
 
+def run_boss_damage(exe, ini, seconds):
+    """The Black Knight dies from the fight's own hits, not a scripted kill.
+
+    PC_BOSSDMG does what a level's lightning rod does: each strike moves the
+    knight to the rod, hits him and lowers his health, four times in all, so the
+    death goal is reached the way a player reaches it. PC_BOSSKILL enters that
+    goal directly and would pass even if the damage path were broken.
+    """
+    launcher = Launcher()
+    log = log_path()
+    offset = log_size(log) if log else 0
+    print('run: %s, O008 with PC_BOSSDMG' % exe.name)
+    proc = start(exe, ini, {'RL_SESSION': launcher.name, 'PC_SCENE': 'O008',
+                            'PC_BOSSDMG': '25,35,45,55'}, scene=False)
+    beat = launcher.wait_event('beat_black_knight', seconds)
+    time.sleep(0.5)  # let anything queued arrive
+    stop(proc)
+    events = launcher.events()
+    launcher.close()
+    text = log_since(log, offset) if log else ''
+    print('events:   %s' % (', '.join(events) or '(none)'))
+    ok = True
+    if not beat:
+        print('FAIL: the fourth hit landed but the watcher did not report beat_black_knight')
+        ok = False
+    if log and 'BLACK KNIGHT HIT 4 OF 4' not in text:
+        print('FAIL: PC_BOSSDMG never landed the fourth hit')
+        ok = False
+    return ok
+
+
 def run_without_launcher(exe, ini, seconds, session):
     log = log_path()
     offset = log_size(log) if log else 0
@@ -592,6 +623,7 @@ def main():
     results.append(('save and reload', run_save_load(exe, ini, seconds)))
     results.append(('save screen and load', run_save_screen_load(exe, ini, seconds)))
     results.append(('boss defeats', run_bosses(exe, ini, seconds)))
+    results.append(('boss damage path', run_boss_damage(exe, ini, seconds)))
     results.append(('without a launcher', run_without_launcher(
         exe, ini, 20, None)))
     results.append(('launcher gone', run_without_launcher(

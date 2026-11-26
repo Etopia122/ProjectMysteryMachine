@@ -77,7 +77,7 @@ release cannot ship with a drifted name.
 ## Testing
 
 `pc/tools/fake_launcher.py` plays the launcher's side of the channel over the
-Windows named pipe and checks eight runs: with a launcher (it must see `hello`,
+Windows named pipe and checks nine runs: with a launcher (it must see `hello`,
 answer the list, the `new_game` event, `first_snack` once `PC_SNACKS` collects a
 snack mid-game, `first_token`, `tokens_half` and `tokens_all` once `PC_TOKENS`
 gives the 21 tokens, `first_clue` and `clues_10` once `PC_CLUES` gives 10 clues,
@@ -99,7 +99,10 @@ report `beat_mastermind` and also name itself as the casual switch; with
 back, report `save_loaded` once and leave a card file holding the level it was
 written in; with each boss scene (`O008` the Black Knight, `G009` the Green
 Ghost and `W028` Redbeard) and `PC_BOSSKILL`, in one process per boss, which
-must report that boss's event and name the switch as the casual one; with the
+must report that boss's event and name the switch as the casual one; with
+`O008` and `PC_BOSSDMG`, which must land all four lightning hits (the log's
+`BLACK KNIGHT HIT 4 OF 4`) and then report `beat_black_knight`, so the fight's
+own damage path is covered and not only `PC_BOSSKILL`'s scripted kill; with the
 pad, in three processes, which saves slot 0 at a Mystery Machine save point,
 saves over it through the overwrite prompt, and then loads
 it from the title's Load Game option, and the loaded level must hold the snacks
