@@ -5,11 +5,14 @@ the launcher maps the name to an achievement, shows the unlock and stores it.
 This opens that pipe itself, maps the names with the list in
 pc/docs/achievements.json, prints a line for each unlock and keeps them in
 build/pc/achievements/unlocks.json, so an achievement unlocks once. A loaded
-save or a cheat marks the unlocks after it casual, as the launcher does.
+save or a cheat marks the unlocks after it casual, as the launcher does. The
+latest unlock also shows in a small always-on-top window, since the game is
+usually fullscreen and the console is behind it.
 
     python pc/tools/achievements_emulator.py           # play, unlocks shown
+    python pc/tools/achievements_emulator.py --status  # progress, no launch
     python pc/tools/achievements_emulator.py --check   # list against the code
-    python pc/tools/achievements_emulator.py --reset   # forget them first
+    python pc/tools/achievements_emulator.py --reset   # forget, no launch
 
 It starts scooby.exe itself; switches already in the environment (PC_SCENE,
 PC_BOSSKILL, ...) are passed on, so a run can also exercise one row.
@@ -70,11 +73,11 @@ def check():
 
 
 def load_list():
-    """The achievements the launcher would host, from their one copy in the docs."""
-    block = re.search(r'```json\r?\n(.*?)```', read(DOCS), re.S)
-    if not block:
-        raise SystemExit('%s: no json block' % DOCS)
-    return json.loads(block.group(1))['achievements']
+    """The list RecompLauncher would host: the file in pc/docs."""
+    try:
+        return json.loads(read(LIST))['achievements']
+    except (OSError, ValueError, KeyError) as error:
+        raise SystemExit('%s: %s' % (LIST, error))
 
 
 def load_progress():
@@ -101,23 +104,96 @@ def new_messages(launcher, seen):
         return messages, len(launcher.messages)
 
 
-def main():
-    if '--check' in sys.argv[1:]:
-        raise SystemExit(0 if check() else 1)
-    if '--reset' in sys.argv[1:]:
-        PROGRESS.unlink(missing_ok=True)
+class Toast:
+    """The launcher's unlock toast, locally: an always-on-top window (tkinter).
 
-    achievements = load_list()
+    It lives on the same thread as the message loop, so `pump` runs with it and
+    the window stays answerable; without tkinter the console line is all there
+    is.
+    """
+
+    def __init__(self):
+        self.root = None
+        self.until = 0.0
+        try:
+            import tkinter as tk
+        except ImportError:
+            print('note: no tkinter, so unlocks stay in this window')
+            return
+        root = tk.Tk()
+        root.withdraw()
+        root.overrideredirect(True)
+        root.attributes('-topmost', True)
+        try:
+            root.attributes('-alpha', 0.95)
+        except tk.TclError:
+            pass
+        frame = tk.Frame(root, bg='#1b1b1b', padx=14, pady=10,
+                         highlightthickness=1, highlightbackground='#444444')
+        frame.pack()
+        self.title = tk.Label(frame, text='', anchor='w', justify='left',
+                              font=('Segoe UI', 11, 'bold'), fg='#ffffff', bg='#1b1b1b')
+        self.title.pack(anchor='w')
+        self.detail = tk.Label(frame, text='', anchor='w', justify='left',
+                               font=('Segoe UI', 9), fg='#b5b5b5', bg='#1b1b1b')
+        self.detail.pack(anchor='w')
+        self.root = root
+
+    def show(self, title, detail, seconds=3.0):
+        if not self.root:
+            return
+        self.title.config(text=title)
+        self.detail.config(text=detail)
+        self.root.update_idletasks()
+        w, h = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+        self.root.geometry('+%d+%d' % (self.root.winfo_screenwidth() - w - 36,
+                                     self.root.winfo_screenheight() - h - 72))
+        self.root.deiconify()
+        self.until = time.time() + seconds
+
+    def pump(self):
+        if not self.root:
+            return
+        if self.until and time.time() >= self.until:
+            self.root.withdraw()
+            self.until = 0.0
+        self.root.update()
+
+    def close(self):
+        if self.root:
+            self.root.destroy()
+            self.root = None
+
+
+def report(achievements, progress, total):
+    """Print the list with the unlocked rows starred; return their points."""
     by_event = {a['event']: a for a in achievements}
-    total = sum(a['points'] for a in achievements)
-    progress = load_progress()
-    points = sum(by_event[e]['points'] for e in progress if e in by_event)
+    unlocked = [e for e in progress if e in by_event]
+    points = sum(by_event[e]['points'] for e in unlocked)
     print('%d achievements, %d points, %d unlocked (%d points)'
-          % (len(achievements), total, len(progress), points))
+          % (len(achievements), total, len(unlocked), points))
     for a in achievements:
         print('  %s %2d  %-22s %2d  %s'
               % ('*' if a['event'] in progress else ' ', a['id'], a['title'], a['points'], a['event']))
     print()
+    return points
+
+
+def main():
+    args = sys.argv[1:]
+    if '--check' in args:
+        raise SystemExit(0 if check() else 1)
+
+    achievements = load_list()
+    total = sum(a['points'] for a in achievements)
+    if '--reset' in args:
+        PROGRESS.unlink(missing_ok=True)
+        print('progress forgotten')
+    progress = load_progress()
+    points = report(achievements, progress, total)
+    by_event = {a['event']: a for a in achievements}
+    if '--status' in args or '--reset' in args:
+        return
 
     # The pipe is Windows-only, so only a run needs it: --check works anywhere.
     from fake_launcher import Launcher, executable, stop
@@ -126,11 +202,13 @@ def main():
     launcher = Launcher(verbose=False)
     print('starting %s; Ctrl+C stops the game' % exe.name)
     proc = play(exe, launcher.name)
+    toast = Toast()
     casual = None
     seen = 0
     try:
         while proc.poll() is None:
             time.sleep(0.2)
+            toast.pump()
             messages, seen = new_messages(launcher, seen)
             for m in messages:
                 kind = m.get('t')
@@ -155,11 +233,14 @@ def main():
                         points += a['points']
                         print('  * %s  +%d  (%d/%d)'
                               % (a['title'], a['points'], points, total))
+                        toast.show(a['title'], '+%d points  ·  %d/%d'
+                                   % (a['points'], points, total))
     except KeyboardInterrupt:
         pass
     finally:
         stop(proc)
         launcher.close()
+        toast.close()
 
     unlocked = [a for a in achievements if a['event'] in progress]
     print('\n%d/%d unlocked, %d/%d points' % (len(unlocked), len(achievements), points, total))

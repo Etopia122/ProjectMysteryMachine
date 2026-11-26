@@ -61,9 +61,11 @@ Still to do before the list goes out:
 RecompLauncher's achievements are in closed alpha, so there is no launcher to
 show unlocks yet. `python pc/tools/achievements_emulator.py` stands in for it: it
 opens the channel the game reports on, starts `scooby.exe` normally, prints a
-line per unlock (`* Knight Fall  +25  (30/455)`), and keeps the unlocks in
+line per unlock (`* Knight Fall  +25  (30/455)`), shows it in a small always-on-
+top window over the game, and keeps the unlocks in
 `build/pc/achievements/unlocks.json`, so each unlocks once and a later run shows
-what is left (`--reset` forgets them). The switches in the environment are
+what is left. `--status` prints that list with the unlocked rows starred and
+`--reset` forgets them; neither starts the game. The switches in the environment are
 passed to the game, so a run can also start in a boss scene. The names come from
 `pc/docs/achievements.json`, so the stand-in and the real list cannot drift
 apart.
