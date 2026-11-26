@@ -1,0 +1,125 @@
+"""Stands in for RecompLauncher's achievements while its alpha is closed.
+
+The game only names what happened: it sends a code event over a named pipe and
+the launcher maps the name to an achievement, shows the unlock and stores it.
+This opens that pipe itself, maps the names with the list in
+pc/docs/achievements.md, prints a line for each unlock and keeps them in
+build/pc/achievements/unlocks.json, so an achievement unlocks once. A loaded
+save or a cheat marks the unlocks after it casual, as the launcher does.
+
+    python pc/tools/achievements_emulator.py           # play, unlocks shown
+    python pc/tools/achievements_emulator.py --reset   # forget them first
+
+It starts scooby.exe itself; switches already in the environment (PC_SCENE,
+PC_BOSSKILL, ...) are passed on, so a run can also exercise one row.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+from fake_launcher import BUILD, ROOT, Launcher, executable, stop
+
+DOCS = ROOT / 'pc' / 'docs' / 'achievements.md'
+PROGRESS = BUILD / 'achievements' / 'unlocks.json'
+
+
+def load_list():
+    """The achievements the launcher would host, from their one copy in the docs."""
+    text = DOCS.read_text(encoding='utf-8')
+    block = re.search(r'```json\r?\n(.*?)```', text, re.S)
+    if not block:
+        raise SystemExit('%s: no json block' % DOCS)
+    return json.loads(block.group(1))['achievements']
+
+
+def load_progress():
+    try:
+        return json.loads(PROGRESS.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_progress(progress):
+    PROGRESS.parent.mkdir(parents=True, exist_ok=True)
+    PROGRESS.write_text(json.dumps(progress, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def play(exe, session):
+    """Start the game as the launcher would: normal settings, one extra variable."""
+    env = dict(os.environ, RL_SESSION=session)
+    return subprocess.Popen([str(exe)], cwd=str(ROOT), env=env)
+
+
+def new_messages(launcher, seen):
+    with launcher._lock:
+        messages = launcher.messages[seen:]
+        return messages, len(launcher.messages)
+
+
+def main():
+    if '--reset' in sys.argv[1:]:
+        PROGRESS.unlink(missing_ok=True)
+
+    achievements = load_list()
+    by_event = {a['event']: a for a in achievements}
+    total = sum(a['points'] for a in achievements)
+    progress = load_progress()
+    points = sum(by_event[e]['points'] for e in progress if e in by_event)
+    print('%d achievements, %d points, %d unlocked (%d points)'
+          % (len(achievements), total, len(progress), points))
+    for a in achievements:
+        print('  %s %2d  %-22s %2d  %s'
+              % ('*' if a['event'] in progress else ' ', a['id'], a['title'], a['points'], a['event']))
+    print()
+
+    exe = executable()
+    launcher = Launcher(verbose=False)
+    print('starting %s; Ctrl+C stops the game' % exe.name)
+    proc = play(exe, launcher.name)
+    casual = None
+    seen = 0
+    try:
+        while proc.poll() is None:
+            time.sleep(0.2)
+            messages, seen = new_messages(launcher, seen)
+            for m in messages:
+                kind = m.get('t')
+                if kind == 'hello':
+                    print('  -- game connected (sdk %s)' % m.get('sdk'))
+                elif kind == 'casual':
+                    casual = m.get('reason') or 'cheat'
+                    print('  -- ranked off: %s; unlocks from here are casual' % casual)
+                elif kind == 'save_loaded':
+                    casual = 'save_loaded'
+                    print('  -- save loaded; unlocks from here are casual')
+                elif kind == 'event':
+                    name = m.get('name')
+                    a = by_event.get(name)
+                    if not a:
+                        print('  -- event %r is not in the list' % name)
+                    elif name not in progress:
+                        progress[name] = {'at': datetime.now().isoformat(timespec='seconds'),
+                                          'casual': casual}
+                        save_progress(progress)
+                        points += a['points']
+                        print('  * %s  +%d  (%d/%d)'
+                              % (a['title'], a['points'], points, total))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop(proc)
+        launcher.close()
+
+    unlocked = [a for a in achievements if a['event'] in progress]
+    print('\n%d/%d unlocked, %d/%d points' % (len(unlocked), len(achievements), points, total))
+    left = [a['title'] for a in achievements if a['event'] not in progress]
+    if left:
+        print('left: %s' % ', '.join(left))
+
+
+if __name__ == '__main__':
+    main()

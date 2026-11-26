@@ -55,6 +55,17 @@ Still to do before the list goes out:
 - `rl_ach_set_info(game_id, version)` once the game has its RecompLauncher
   listing (the launcher only notes a hello without an id).
 
+## Playing with a local stand-in
+
+RecompLauncher's achievements are in closed alpha, so there is no launcher to
+show unlocks yet. `python pc/tools/achievements_emulator.py` stands in for it: it
+opens the channel the game reports on, starts `scooby.exe` normally, prints a
+line per unlock (`* Knight Fall  +25  (30/455)`), and keeps the unlocks in
+`build/pc/achievements/unlocks.json`, so each unlocks once and a later run shows
+what is left (`--reset` forgets them). The switches in the environment are
+passed to the game, so a run can also start in a boss scene. The names come from
+the list below, so the stand-in and the real list cannot drift apart.
+
 ## Testing
 
 `pc/tools/fake_launcher.py` plays the launcher's side of the channel over the

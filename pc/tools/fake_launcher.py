@@ -145,7 +145,8 @@ def stop(proc):
 class Launcher:
     """The launcher's end of the pipe: records what the game sends, answers."""
 
-    def __init__(self):
+    def __init__(self, verbose=True):
+        self.verbose = verbose
         self.name = 'scooby-ach-%d-%s' % (os.getpid(), uuid.uuid4().hex[:8])
         self.path = '\\\\.\\pipe\\' + self.name
         self.handle = kernel32.CreateNamedPipeA(
@@ -189,7 +190,8 @@ class Launcher:
                     continue
                 with self._lock:
                     self.messages.append(message)
-                print('launcher <- %s' % json.dumps(message, sort_keys=True))
+                if self.verbose:
+                    print('launcher <- %s' % json.dumps(message, sort_keys=True))
                 if message.get('t') == 'hello':
                     self._send({'t': 'quiet'})
                     # A list in the events format: the launcher maps the name
