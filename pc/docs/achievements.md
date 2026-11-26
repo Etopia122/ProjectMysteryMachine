@@ -68,7 +68,8 @@ passed to the game, so a run can also start in a boss scene. The names come from
 the list below, so the stand-in and the real list cannot drift apart.
 `--check` compares that list with the events the code fires, both ways (a row
 nothing fires, a name the code fires that the list lacks), and exits non-zero on
-a mismatch, so a rename cannot ship silently.
+a mismatch; `pc/tools/package.py` runs it before it builds the archive, so a
+release cannot ship with a drifted name.
 
 ## Testing
 

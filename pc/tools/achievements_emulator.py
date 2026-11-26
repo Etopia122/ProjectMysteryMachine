@@ -21,8 +21,10 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
-from fake_launcher import BUILD, ROOT, Launcher, executable, stop
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / 'build' / 'pc'
 
 DOCS = ROOT / 'pc' / 'docs' / 'achievements.md'
 PROGRESS = BUILD / 'achievements' / 'unlocks.json'
@@ -116,6 +118,9 @@ def main():
         print('  %s %2d  %-22s %2d  %s'
               % ('*' if a['event'] in progress else ' ', a['id'], a['title'], a['points'], a['event']))
     print()
+
+    # The pipe is Windows-only, so only a run needs it: --check works anywhere.
+    from fake_launcher import Launcher, executable, stop
 
     exe = executable()
     launcher = Launcher(verbose=False)

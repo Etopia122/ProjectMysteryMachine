@@ -13,6 +13,10 @@
 # release cannot be re-cut once it is out. The check needs the extracted disc;
 # without one (CI, a machine with no dump) pass --no-captures, which is the only
 # way past it.
+# The achievement list is checked too (pc/tools/achievements_emulator.py
+# --check): the events the code fires have to match the rows in
+# pc/docs/achievements.md, or a row could never unlock. That check needs no
+# disc, so --no-captures does not skip it.
 import argparse, hashlib, os, re, shutil, struct, subprocess, sys, zipfile
 from pathlib import Path
 
@@ -224,6 +228,13 @@ parser = argparse.ArgumentParser(description='Package the PC release archive.')
 parser.add_argument('--no-captures', action='store_true',
                     help='skip the capture check (no disc data, e.g. CI)')
 args = parser.parse_args()
+# The list and the code must name the same events, or a renamed event ships as a
+# row that never unlocks. No disc or GPU needed, so this runs on every package.
+print('achievement check: pc/tools/achievements_emulator.py --check', flush=True)
+achievements = subprocess.run(
+    [sys.executable, str(Path(__file__).with_name('achievements_emulator.py')), '--check'])
+if achievements.returncode != 0:
+    raise SystemExit('the achievement list and the code disagree: fix the names in pc/docs/achievements.md')
 if not args.no_captures:
     data = Path(os.environ.get('SCOOBY_DATA') or Path(__file__).resolve().parents[2] / 'game' / 'files')
     if not data.is_dir():
