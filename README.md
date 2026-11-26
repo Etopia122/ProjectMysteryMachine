@@ -52,15 +52,15 @@ The decompilation and the two ports are separate builds:
   this port; `python pc/tools/package.py` makes the asset-free
   `ProjectMysteryMachine <version> <arch>.zip` release archive (for example
   `ProjectMysteryMachine 0.3.1 x86.zip`).
-- `n3ds/` builds the experimental New 3DS port (`.3dsx`/CIA). It has its own
-  `n3ds/tools/rebuild.sh` and is never part of a PC release.
+- `deprecated/n3ds/` keeps the experimental New 3DS port for reference. It is
+  no longer built or released: the `3DS build` workflow is gone, and its scripts
+  still assume the old top-level path.
 
 The PC launcher extracts the game files from the player's own USA GameCube ISO
 (`GIHE78`) and starts the game. No game assets are stored in this repository or
 in the PC release archive. Releases are built by
 `.github/workflows/pc-release.yml` when a `v*` tag is pushed (it opens a draft
-release with the archive and its checksum); the 3DS job is separate and only
-uploads a `.3dsx` artifact.
+release with the archive and its checksum).
 
 Releases
 ========
@@ -190,9 +190,9 @@ Licence
 
 What is licensed, and what is not:
 
-- **Project code and tooling**: the port and build tooling in `pc/`, `n3ds/`
-  and `tools/`, plus the decompilation template itself, are released under
-  **CC0 1.0**, see [`LICENSE`](LICENSE).
+- **Project code and tooling**: the port and build tooling in `pc/`,
+  `deprecated/n3ds/` and `tools/`, plus the decompilation template itself, are
+  released under **CC0 1.0**, see [`LICENSE`](LICENSE).
 - **Decompiled game code** (`src/`, `include/`, `config/`): not ours to license.
   It is derived from the retail game, remains the copyright of its owners, and
   is included only so the matching binary can be built and studied. It is not
