@@ -256,17 +256,17 @@ def run_with_launcher(exe, ini, seconds):
     # Counters are driven well into play (the run reaches gameplay at about 8 s),
     # so the watchers have to notice a change rather than state that was already
     # true: PC_SNACKS collects a snack through the game's own pickup path,
-    # PC_TOKENS collects all 21 monster tokens the same way, PC_CLUES gives 10
-    # clues as a clue pickup does, PC_DEATHS and PC_SCARES count ten deaths and
-    # fifty scares the way losing a life and a fright do, PC_AREAS finishes every
-    # real area's snacks (which also proves the 100 and 1,000 snack totals),
-    # PC_CUTSCENES marks all 14 cutscenes seen, PC_ALLWARPS opens every gate, and
-    # PC_UPGRADES gives the debug menu's every-upgrade item.
+    # PC_TOKENS collects all 21 monster tokens the same way, PC_DEATHS and
+    # PC_SCARES count ten deaths and fifty scares the way losing a life and a
+    # fright do, PC_AREAS finishes every real area's snacks (which also proves the
+    # 100 and 1,000 snack totals), PC_CUTSCENES marks all 14 cutscenes seen,
+    # PC_ALLWARPS opens every gate, and PC_UPGRADES gives the debug menu's
+    # every-upgrade item.
     proc = start(exe, ini, {
         'RL_SESSION': launcher.name,
         'PC_SNACKS': '12:1',
         'PC_TOKENS': '13:21',
-        'PC_CLUES': '14:10',
+
         'PC_ALLWARPS': '15',
         'PC_UPGRADES': '16',
         'PC_DEATHS': '17:10',
@@ -292,15 +292,14 @@ def run_with_launcher(exe, ini, seconds):
         print('FAIL: the launcher did not see hello, list_ok and the new_game event')
     # The counter watchers: a snack collected at 12 s must report first_snack, the
     # 21 tokens at 13 s must report tokens_half and tokens_all (and first_token),
-    # 10 clues at 14 s must report first_clue and clues_10, all 26 gates opening
-    # at 15 s must report warps_all and first_warp (the gates opened are more than
-    # the hub's lone one), the 15 upgrades at 16 s must report first_upgrade (more
-    # than the five SD2.INI starts with) and upgrades_all, ten deaths at 17 s must
-    # report deaths_10, finishing all 29 areas at 18 s must report the snack
-    # totals and all three area milestones, fifty scares at 19 s must report
-    # scares_50, and all 14 cutscenes at 20 s must report all_cutscenes.
+    # all 26 gates opening at 15 s must report warps_all and first_warp (the gates
+    # opened are more than the hub's lone one), the 15 upgrades at 16 s must report
+    # first_upgrade (more than the five SD2.INI starts with) and upgrades_all, ten
+    # deaths at 17 s must report deaths_10, finishing all 29 areas at 18 s must
+    # report the snack totals and all three area milestones, fifty scares at 19 s
+    # must report scares_50, and all 14 cutscenes at 20 s must report all_cutscenes.
     for wanted in ('first_snack', 'snacks_100', 'snacks_1000', 'first_token',
-                   'tokens_half', 'tokens_all', 'first_clue', 'clues_10',
+                   'tokens_half', 'tokens_all',
                    'warps_all', 'first_warp', 'first_upgrade', 'upgrades_all',
                    'deaths_10', 'area_perfect_1', 'areas_perfect_10',
                    'areas_perfect_all', 'scares_50', 'all_cutscenes'):

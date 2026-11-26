@@ -356,11 +356,6 @@ unsigned int pc_ach_tokens()
     return count;
 }
 
-unsigned int pc_ach_clues()
-{
-    return globals.player.Inv_Clue;
-}
-
 // The save's own scare and death tallies (globals.stats), the ones the HUD and
 // the save file count.
 unsigned int pc_ach_deaths()

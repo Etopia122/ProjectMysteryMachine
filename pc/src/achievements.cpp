@@ -14,7 +14,6 @@
 // The counters the watchers read each frame (src/Game/zPCDebug.cpp).
 extern "C" unsigned int pc_ach_snacks();
 extern "C" unsigned int pc_ach_tokens();
-extern "C" unsigned int pc_ach_clues();
 extern "C" unsigned int pc_ach_areas();
 extern "C" unsigned int pc_ach_warps();
 extern "C" unsigned int pc_ach_upgrades();
@@ -86,7 +85,6 @@ extern "C" void pc_achievements_frame()
     static Milestone tokens[] = { { 1, "first_token", false },
                                   { 11, "tokens_half", false },
                                   { 21, "tokens_all", false } };
-    static Milestone clues[] = { { 1, "first_clue", false }, { 10, "clues_10", false } };
     static Milestone areas[] = { { 1, "area_perfect_1", false },
                                  { 10, "areas_perfect_10", false },
                                  { 29, "areas_perfect_all", false } };
@@ -98,7 +96,6 @@ extern "C" void pc_achievements_frame()
     static Milestone scares[] = { { 50, "scares_50", false } };
     watch(pc_ach_snacks(), snacks);
     watch(pc_ach_tokens(), tokens);
-    watch(pc_ach_clues(), clues);
     watch(pc_ach_areas(), areas);
     watch(pc_ach_warps(), warps);
     watch(pc_ach_upgrades(), upgrades);

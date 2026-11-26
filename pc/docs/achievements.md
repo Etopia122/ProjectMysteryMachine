@@ -15,7 +15,7 @@ and the list can be fixed without a new build.
 | Transport | events: the game fires a name, the list maps it to an achievement |
 | Start-up | `pc_achievements_init()` in `pc/src/main.cpp`, before the game boots |
 | Per frame | `pc_achievements_frame()` from `pc_events_pump()` |
-| Events fired | `new_game` (`zMain.cpp`, the new-game branch, not a load) and, from the watchers in `pc/src/achievements.cpp`, `first_snack`, `snacks_100`, `snacks_1000`, `area_perfect_1`, `areas_perfect_10`, `areas_perfect_all`, `first_token`, `tokens_half`, `tokens_all`, `first_clue`, `clues_10`, `first_warp`, `warps_all`, `first_upgrade`, `upgrades_all`, `all_cutscenes`, `beat_mastermind`, `deaths_10`, `scares_50`, and `beat_black_knight`, `beat_green_ghost`, `beat_redbeard` from the villains' death goal in `zEntVillain.cpp` |
+| Events fired | `new_game` (`zMain.cpp`, the new-game branch, not a load) and, from the watchers in `pc/src/achievements.cpp`, `first_snack`, `snacks_100`, `snacks_1000`, `area_perfect_1`, `areas_perfect_10`, `areas_perfect_all`, `first_token`, `tokens_half`, `tokens_all`, `first_warp`, `warps_all`, `first_upgrade`, `upgrades_all`, `all_cutscenes`, `beat_mastermind`, `deaths_10`, `scares_50`, and `beat_black_knight`, `beat_green_ghost`, `beat_redbeard` from the villains' death goal in `zEntVillain.cpp` |
 | Fairness | `rl_ach_save_loaded()` on a successful load (`zSaveLoad.cpp`); `rl_ach_casual()` when the debug menu opens (`debug_menu.cpp`), when a retail pad cheat runs (`zGame.cpp`: the warp gate, all powerups, credits and all movies codes), or when a `PC_*` switch that changes the game is set (`debug_hooks.cpp`: `PC_SCENE`, `PC_WARP`, `PC_PORTAL`, `PC_TELEPORT`, `PC_FORCESAVE`, `PC_ALLWARPS`, `PC_UPGRADES`, `PC_WARPSEEN`, `PC_EVENT`, `PC_BOSSDMG`, `PC_BOSSKILL`, `PC_HURT`, `PC_MENU`, `PC_SNACKS`, `PC_TOKENS`, `PC_AREAS`, `PC_CLUES`, `PC_DEATHS`, `PC_SCARES`, `PC_CUTSCENES`, `PC_SAVELOAD`, `PC_MASTERMIND`) |
 
 Everything is behind the SDK's own check for `RL_SESSION`: started by hand, or
@@ -30,9 +30,9 @@ only log (`PC_POSLOG`, `PC_PROBE`, `PC_SPHERE`, `PC_SURFDUMP`, `PC_ENTINFO`) are
 not treated as cheats. The New 3DS build, which has no RecompLauncher, implements
 the same functions as no-ops.
 
-The watchers read ten counters and a playing flag from
+The watchers read nine counters and a playing flag from
 `src/Game/zPCDebug.cpp` (`pc_ach_snacks`,
-`pc_ach_tokens`, `pc_ach_clues`, `pc_ach_areas`, `pc_ach_warps`,
+`pc_ach_tokens`, `pc_ach_areas`, `pc_ach_warps`,
 `pc_ach_upgrades`, `pc_ach_cutscenes`, `pc_ach_mastermind`, `pc_ach_deaths`,
 `pc_ach_scares`, `pc_ach_playing`), so no game header leaks into the port code.
 Each milestone fires once, when its counter reaches it; reading the counters
@@ -61,7 +61,7 @@ Still to do before the list goes out:
 RecompLauncher's achievements are in closed alpha, so there is no launcher to
 show unlocks yet. `python pc/tools/achievements_emulator.py` stands in for it: it
 opens the channel the game reports on, starts `scooby.exe` normally, prints a
-line per unlock (`* Knight Fall  +25  (30/455)`), shows it in a small always-on-
+line per unlock (`* Knight Fall  +25  (30/440)`), shows it in a small always-on-
 top window over the game, and keeps the unlocks in
 `build/pc/achievements/unlocks.json`, so each unlocks once and a later run shows
 what is left. `--status` prints that list with the unlocked rows starred and
@@ -80,8 +80,7 @@ release cannot ship with a drifted name.
 Windows named pipe and checks nine runs: with a launcher (it must see `hello`,
 answer the list, the `new_game` event, `first_snack` once `PC_SNACKS` collects a
 snack mid-game, `first_token`, `tokens_half` and `tokens_all` once `PC_TOKENS`
-gives the 21 tokens, `first_clue` and `clues_10` once `PC_CLUES` gives 10 clues,
-`warps_all` and `first_warp` once `PC_ALLWARPS` opens the 26 gates,
+gives the 21 tokens, `warps_all` and `first_warp` once `PC_ALLWARPS` opens the 26 gates,
 `area_perfect_1`, `areas_perfect_10` and `areas_perfect_all` once `PC_AREAS`
 finishes all 29 real areas' snacks (which also takes the collected snack count
 to the game's 6,748, so `snacks_100` and `snacks_1000` come with it),
@@ -195,21 +194,19 @@ the map screen and the save file use. `snacks_tot`, `Inv_Mtokens` and
 | 8 | `first_token` | Monster Token | 5 | the first monster token | bits set in `globals.player.Inv_Mtokens[0]` `>= 1` — **wired** |
 | 9 | `tokens_half` | Rogues' Gallery | 25 | 11 of the 21 tokens | the same count `>= 11` — **wired** |
 | 10 | `tokens_all` | Collector of Culprits | 50 | all 21 monster tokens | the same count `>= 21` — **wired** |
-| 11 | `first_clue` | A Clue! | 5 | the first clue | `globals.player.Inv_Clue` `>= 1` — **wired** |
-| 12 | `clues_10` | Meddling Kids | 10 | 10 clues | the same count `>= 10` (saved with the player) — **wired** |
-| 13 | `first_warp` | Shortcut | 10 | a warp gate opens | count of `zEntPickup_WarpIsOpen(i)`, `i < 26`, above the count when play began (the hub's gate is open from the start) — **wired** |
-| 14 | `warps_all` | Master of Shortcuts | 25 | all 26 warp gates | the same count reaching 26 — **wired** |
-| 15 | `first_upgrade` | Well Equipped | 5 | more upgrades than the game starts with | bits set in `globals.player.Inv_Specials` above the count when play began — **wired** |
-| 16 | `upgrades_all` | Fully Kitted | 25 | every upgrade | the same count `>= 15` (15 bits; 5 start set from `SD2.INI`) — **wired** |
-| 17 | `all_cutscenes` | Home Theatre | 25 | all 14 cutscenes seen | count of `zCutSceneNamesTable_getStatus(1..14)` `>= 14` — **wired** |
-| 18 | `beat_mastermind` | Unmasked! | 50 | the Mastermind is beaten (**Beaten**) | `zVarEntryCB_eVareVarDefeatedMM() >= 1` — **wired** |
-| 19 | `deaths_10` | Ruh-Roh! | 5 | ten lives lost in one area (bonus) | `globals.stats.deaths_sum >= 10`, the tally kept with the area — **wired** |
-| 20 | `scares_50` | Jump Scare Veteran | 10 | fifty scares in one area (bonus) | `globals.stats.scares_sum >= 50`, the same way — **wired** |
-| 21 | `beat_black_knight` | Knight Fall | 25 | the Black Knight is defeated | the villains' death goal (`ZVIL_GOAL_DIE`) in `zEntVillain.cpp`, subtype 41 — **wired** |
-| 22 | `beat_green_ghost` | Green Scream | 25 | the Green Ghost is defeated | the same goal, subtype 42 — **wired** |
-| 23 | `beat_redbeard` | Walking the Plank | 25 | Redbeard is defeated | the same goal, subtype 43 — **wired** |
+| 11 | `first_warp` | Shortcut | 10 | a warp gate opens | count of `zEntPickup_WarpIsOpen(i)`, `i < 26`, above the count when play began (the hub's gate is open from the start) — **wired** |
+| 12 | `warps_all` | Master of Shortcuts | 25 | all 26 warp gates | the same count reaching 26 — **wired** |
+| 13 | `first_upgrade` | Well Equipped | 5 | more upgrades than the game starts with | bits set in `globals.player.Inv_Specials` above the count when play began — **wired** |
+| 14 | `upgrades_all` | Fully Kitted | 25 | every upgrade | the same count `>= 15` (15 bits; 5 start set from `SD2.INI`) — **wired** |
+| 15 | `all_cutscenes` | Home Theatre | 25 | all 14 cutscenes seen | count of `zCutSceneNamesTable_getStatus(1..14)` `>= 14` — **wired** |
+| 16 | `beat_mastermind` | Unmasked! | 50 | the Mastermind is beaten (**Beaten**) | `zVarEntryCB_eVareVarDefeatedMM() >= 1` — **wired** |
+| 17 | `deaths_10` | Ruh-Roh! | 5 | ten lives lost in one area (bonus) | `globals.stats.deaths_sum >= 10`, the tally kept with the area — **wired** |
+| 18 | `scares_50` | Jump Scare Veteran | 10 | fifty scares in one area (bonus) | `globals.stats.scares_sum >= 50`, the same way — **wired** |
+| 19 | `beat_black_knight` | Knight Fall | 25 | the Black Knight is defeated | the villains' death goal (`ZVIL_GOAL_DIE`) in `zEntVillain.cpp`, subtype 41 — **wired** |
+| 20 | `beat_green_ghost` | Green Scream | 25 | the Green Ghost is defeated | the same goal, subtype 42 — **wired** |
+| 21 | `beat_redbeard` | Walking the Plank | 25 | Redbeard is defeated | the same goal, subtype 43 — **wired** |
 
-Wired today: rows 1–23, through `new_game` in `zMain.cpp`, the watchers in
+Wired today: rows 1–21, through `new_game` in `zMain.cpp`, the watchers in
 `pc/src/achievements.cpp` and the villains' death goal in `zEntVillain.cpp`.
 
 Notes on the numbers: 21 monster tokens (`Inv_Mtokens[0]` bits 0–20), 26 warp
@@ -247,13 +244,18 @@ names. Those totals are the only thing the piece variables read, and nothing in
 the code or the assets draws a puzzle (no screen, no puzzle asset), so they are
 left out rather than becoming a row no one can watch fill.
 
+Clue pickups have no achievement either. `globals.player.Inv_Clue` is counted,
+saved and reset, but nothing in the code or the scripts reads it, so
+`first_clue` and `clues_10` were dropped instead of watching a counter nothing
+consumes.
+
 ## The list RecompLauncher hosts (format)
 
 The list is [`achievements.json`](achievements.json): events lists are the
 format in the SDK's `docs/SPEC.md`, one entry per achievement, with `event`
 naming the code event. `console` names the console, `gamecube`, though nothing here
-reads console memory. `beat_mastermind` is the one `win`, so Beaten is the Mastermind; rows 19
-and 20 are `bonus`, so they count for points but not for Mastered. There is no
+reads console memory. `beat_mastermind` is the one `win`, so Beaten is the Mastermind; rows 17
+and 18 are `bonus`, so they count for points but not for Mastered. There is no
 `copies` entry: that field lists the game copies memory rules were checked on,
 and these rules check nothing on the disc. `versions` starts at the first build
 with all 23 events: the released 0.3.1 fires 12 of them, so a list sent to it

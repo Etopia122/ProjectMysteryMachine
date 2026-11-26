@@ -77,55 +77,41 @@
         },
         {
             "id": 11,
-            "title": "A Clue!",
-            "description": "Find your first clue.",
-            "points": 5,
-            "event": "first_clue"
-        },
-        {
-            "id": 12,
-            "title": "Meddling Kids",
-            "description": "Collect 10 clues.",
-            "points": 10,
-            "event": "clues_10"
-        },
-        {
-            "id": 13,
             "title": "Shortcut",
             "description": "Open a warp gate.",
             "points": 10,
             "event": "first_warp"
         },
         {
-            "id": 14,
+            "id": 12,
             "title": "Master of Shortcuts",
             "description": "Open all 26 warp gates.",
             "points": 25,
             "event": "warps_all"
         },
         {
-            "id": 15,
+            "id": 13,
             "title": "Well Equipped",
             "description": "Find an upgrade after the ones you start with.",
             "points": 5,
             "event": "first_upgrade"
         },
         {
-            "id": 16,
+            "id": 14,
             "title": "Fully Kitted",
             "description": "Hold all 15 upgrades at once.",
             "points": 25,
             "event": "upgrades_all"
         },
         {
-            "id": 17,
+            "id": 15,
             "title": "Home Theatre",
             "description": "See all 14 cutscenes.",
             "points": 25,
             "event": "all_cutscenes"
         },
         {
-            "id": 18,
+            "id": 16,
             "title": "Unmasked!",
             "description": "Defeat the Mastermind.",
             "points": 50,
@@ -133,7 +119,7 @@
             "event": "beat_mastermind"
         },
         {
-            "id": 19,
+            "id": 17,
             "title": "Ruh-Roh!",
             "description": "Lose ten lives in one area.",
             "points": 5,
@@ -141,7 +127,7 @@
             "event": "deaths_10"
         },
         {
-            "id": 20,
+            "id": 18,
             "title": "Jump Scare Veteran",
             "description": "Be scared fifty times in one area.",
             "points": 10,
@@ -149,21 +135,21 @@
             "event": "scares_50"
         },
         {
-            "id": 21,
+            "id": 19,
             "title": "Knight Fall",
             "description": "Defeat the Black Knight.",
             "points": 25,
             "event": "beat_black_knight"
         },
         {
-            "id": 22,
+            "id": 20,
             "title": "Green Scream",
             "description": "Defeat the Green Ghost.",
             "points": 25,
             "event": "beat_green_ghost"
         },
         {
-            "id": 23,
+            "id": 21,
             "title": "Walking the Plank",
             "description": "Defeat Redbeard.",
             "points": 25,
