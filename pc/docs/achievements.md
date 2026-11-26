@@ -251,8 +251,8 @@ left out rather than becoming a row no one can watch fill.
 
 The list is [`achievements.json`](achievements.json): events lists are the
 format in the SDK's `docs/SPEC.md`, one entry per achievement, with `event`
-naming the code event. `console` is empty because nothing here reads console
-memory. `beat_mastermind` is the one `win`, so Beaten is the Mastermind; rows 19
+naming the code event. `console` names the console, `gamecube`, though nothing here
+reads console memory. `beat_mastermind` is the one `win`, so Beaten is the Mastermind; rows 19
 and 20 are `bonus`, so they count for points but not for Mastered. There is no
 `copies` entry: that field lists the game copies memory rules were checked on,
 and these rules check nothing on the disc. `versions` starts at the first build
