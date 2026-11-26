@@ -54,7 +54,10 @@ Still to do before the list goes out:
 
 - The id `rl_ach_set_info` sends (`projectmysterymachine`, version `0.3.1`)
   must match the RecompLauncher catalog entry and the list's `game` once the
-  game is listed; the launcher only notes a hello until then.
+  game is listed; the launcher only notes a hello until then. The version has to
+  move too: the list's `versions` starts at `0.3.2`, so the build that carries
+  these events must report `0.3.2` or later (`rl_ach_set_info` and `launcher.rc`
+  together), or the list is never sent to it.
 
 ## Playing with a local stand-in
 
@@ -108,7 +111,7 @@ it from the title's Load Game option, and the loaded level must hold the snacks
 the second save was written with; without `RL_SESSION`; and with
 `RL_SESSION` naming a pipe nobody is serving. The same run without those
 switches reports only `new_game`, which is what shows the watchers react to the
-counters rather than to state that was already true. All 23 rows are exercised
+counters rather than to state that was already true. All 21 rows are exercised
 by these runs.
 
 `PC_SAVELOAD` saves and loads through `zSaveLoad_SaveGame()` and
@@ -175,7 +178,7 @@ it does not apply to the Windows build; the checks here mirror it.
   not for Beaten or Mastered.
 - **Beaten** is the Mastermind. **Mastered** is every non-bonus achievement.
 
-## The list (draft, from state the port already reads)
+## The list (from state the port already reads)
 
 Every row reads state the game already exposes, through the same calls the HUD,
 the map screen and the save file use. `snacks_tot`, `Inv_Mtokens` and
@@ -224,7 +227,7 @@ unlocks an area by itself. Area perfection compares that collected tally with
 the game's own per-area total, the same check the HUD's all-snacks message and
 the progress screen use; the 29 areas add up to the game's 6,748-snack figure.
 
-The token, clue and upgrade counters are saved with the player and only reset
+The token and upgrade counters are saved with the player and only reset
 when a session starts, not on a scene change, so they can be treated as
 progress. `areaStats[]` is the per-area tally that survives loading, which is
 why the snack watcher sums `areaStats[].snacks_tot` instead of
@@ -258,7 +261,7 @@ reads console memory. `beat_mastermind` is the one `win`, so Beaten is the Maste
 and 18 are `bonus`, so they count for points but not for Mastered. There is no
 `copies` entry: that field lists the game copies memory rules were checked on,
 and these rules check nothing on the disc. `versions` starts at the first build
-with all 23 events: the released 0.3.1 fires 12 of them, so a list sent to it
+with all 21 events: the released 0.3.1 fires 11 of them, so a list sent to it
 would show rows that can never unlock.
 
 The emulator reads this file, so the stand-in, `--check` and packaging all use
