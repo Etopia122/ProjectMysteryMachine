@@ -272,12 +272,26 @@ extern "C" void pc_timetrial_boss_defeated(int subtype)
     }
 }
 
+// A hit is about to be taken off (zEntPlayer.cpp, before the game subtracts
+// it). The trial's one hit point is put back here as well as once a frame, so a
+// hit that lands just after the game refilled him (a respawn, a save point, a
+// scene change) is still the run's last one: at one point any damage is all of
+// it, whatever the game had just given him.
+extern "C" void pc_timetrial_before_hit()
+{
+    if (s_phase == INTRO || s_phase == RUNNING)
+    {
+        pc_tt_hold_health();
+    }
+}
+
 // Scooby lost his one hit point (zEntPlayer.cpp, the death branch). The game
 // respawns him at the checkpoint; the clock is already stopped, and A starts
-// the trial again from its first scene.
+// the trial again from its first scene. The intro's three seconds are play too,
+// with the rules already on, so a hit there ends the run as well.
 extern "C" void pc_timetrial_player_died()
 {
-    if (s_phase != RUNNING)
+    if (s_phase != INTRO && s_phase != RUNNING)
     {
         return;
     }

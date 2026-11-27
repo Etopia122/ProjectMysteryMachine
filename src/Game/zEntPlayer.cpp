@@ -525,6 +525,7 @@ void zSceneGameStatsTally_death();
 void zGameStateSwitch(signed int state);
 #ifdef PC_PORT
 extern "C" void pc_timetrial_player_died();
+extern "C" void pc_timetrial_before_hit();
 #endif
 void Shaggy1_ChooseThrowTarget(_zEnt* ent);
 void Shaggy1_PlayerUpdate(_zEnt* ent, _xScene* sc, float dt);
@@ -5235,6 +5236,14 @@ signed int zEntPlayer_Damage(xBase* src, unsigned int damage)
         return 0;
     }
 
+#ifdef PC_PORT
+    // Time trial mode: its one hit point is put back as the hit lands as well as
+    // once a frame, so a refill between frames cannot buy a second hit.
+    if (damage)
+    {
+        pc_timetrial_before_hit();
+    }
+#endif
     globals.player.ScareSource = src;
     if (damage > globals.player.Health)
     {

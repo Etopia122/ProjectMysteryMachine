@@ -588,13 +588,13 @@ def run_timetrial(exe, ini, seconds):
 
     def one(env, label, wait):
         offset = log_size(log) if log else 0
-        print('run: %s, time trial 1, %s' % (exe.name, label))
+        print('run: %s, %s' % (exe.name, label))
         proc = start(exe, ini, env, scene=False)
         time.sleep(wait)
         stop(proc)
         return log_since(log, offset) if log else ''
 
-    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_BOSSKILL': '24'}, 'boss killed', 34)
+    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_BOSSKILL': '24'}, 'trial 1, boss killed', 34)
     if log:
         for want in ('[tt] trial 1 running', '[tt] finished trial 1 in', 'rank '):
             if want not in text:
@@ -607,7 +607,7 @@ def run_timetrial(exe, ini, seconds):
             print('FAIL: the ranked run reported a failure')
             ok = False
 
-    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_HURT': '16'}, 'hit point lost', 24)
+    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_HURT': '16'}, 'trial 1, hit point lost', 24)
     if log:
         if '[tt] failed trial 1 after' not in text:
             print("FAIL: losing the trial's hit point did not end the run")
@@ -615,6 +615,19 @@ def run_timetrial(exe, ini, seconds):
         if '[tt] finished' in text:
             print('FAIL: the failed run reported a rank')
             ok = False
+
+    # Trials 2-4 hold the same one hit point: the first hit ends each of them,
+    # from their own start scenes and with no scene jump. The hit lands well
+    # after the intro's three seconds either way.
+    for trial in (2, 3, 4):
+        text = one({'PC_TIMETRIAL': str(trial), 'PC_HURT': '20'}, 'trial %d, hit point lost' % trial, 28)
+        if log:
+            if '[tt] failed trial %d after' % trial not in text:
+                print("FAIL: trial %d did not end on its first hit" % trial)
+                ok = False
+            if '[tt] finished' in text:
+                print('FAIL: trial %d reported a rank after a hit' % trial)
+                ok = False
     return ok
 
 

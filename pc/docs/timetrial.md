@@ -40,7 +40,10 @@ change of its own, so it is a later pass.
   S to D, from the trial's rank times, with the same retry and main-menu keys.
 - The one hit point is held every frame of a run: the game restores a respawned
   player to three points and a loaded level to five, so setting it once at the
-  start would not survive the first scene change.
+  start would not survive the first scene change. It is put back again as a hit
+  lands, so a refill between frames cannot buy a second hit: for trials 1–4 the
+  first hit is always the run's last. A hit during the intro's three seconds
+  ends the run too — those seconds are play, with the rules already on.
 
 The rank times in `pc/src/timetrial.cpp` (`kTimes`) are **placeholders of the
 right shape**. The design records the S times from real runs and scales A–D from
