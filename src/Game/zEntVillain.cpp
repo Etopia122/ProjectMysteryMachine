@@ -5746,6 +5746,9 @@ static inline void VILN_sceneBegin()
 }
 
 #ifdef PC_PORT
+// Time trial mode (pc/src/timetrial.cpp): its boss trials end on the same death.
+extern "C" void pc_timetrial_boss_defeated(int subtype);
+
 // Recomp Achievements: the game's three bosses all die through the death goal
 // below, where both the fight and a level's own kill end (the Mastermind has its
 // own flag in zVar). NULL for everyone else.
@@ -7937,6 +7940,7 @@ static signed int VILN_std_trangoal(st_zEntVillain* vil, st_STIMULUS_CONTEXT_DAT
             if (const char* event = pc_boss_event(vil->asset->subtype))
             {
                 pc_achievements_event(event);
+                pc_timetrial_boss_defeated(vil->asset->subtype);
             }
 #endif
             break;

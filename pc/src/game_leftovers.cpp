@@ -95,9 +95,17 @@ extern "C" void pc_debug_portal(int index)
     }
 }
 
+// Time trial mode (pc/src/timetrial.cpp): the scene a trial's run starts in.
+extern "C" unsigned int pc_timetrial_boot_scene(unsigned int fallback);
+
 // Debug (PC_SCENE=<id>): the scene New Game starts in, e.g. I001.
 unsigned int pc_debug_start_scene(unsigned int sceneID)
 {
+    unsigned int trial = pc_timetrial_boot_scene(sceneID);
+    if (trial != sceneID)
+    {
+        return trial;
+    }
     const char* s = getenv("PC_SCENE");
     if (s && strlen(s) == 4)
     {

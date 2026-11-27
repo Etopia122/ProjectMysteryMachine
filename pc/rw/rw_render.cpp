@@ -1937,10 +1937,26 @@ static const struct { char c; unsigned char rows[7]; } s_font[] = {
 };
 
 static char s_overlay[4096];
+// The time trial mode's two pieces (pc/src/timetrial.cpp): a centred banner
+// over a dimmed screen, and the run's clock in the bottom right corner.
+static char s_banner[1024];
+static char s_timer[64];
+static int s_bannerDim;
 
 extern "C" void pc_render_set_overlay(const char* text)
 {
     snprintf(s_overlay, sizeof(s_overlay), "%s", text ? text : "");
+}
+
+extern "C" void pc_render_set_banner(const char* text, int dim)
+{
+    snprintf(s_banner, sizeof(s_banner), "%s", text ? text : "");
+    s_bannerDim = dim;
+}
+
+extern "C" void pc_render_set_timer(const char* text)
+{
+    snprintf(s_timer, sizeof(s_timer), "%s", text ? text : "");
 }
 
 static void overlay_rect(std::vector<float>& q, int x0, int y0, int x1, int y1)
@@ -1976,31 +1992,23 @@ static void overlay_draw(const std::vector<float>& q, RwRGBA col)
     gpu_draw(s, v, PRIM_TRIANGLES, NULL, 0);
 }
 
-static void draw_overlay()
+// The size of an overlay string in font cells.
+static void overlay_measure(const char* text, int* lines, int* cols)
 {
-    if (!s_overlay[0])
+    *lines = 1;
+    *cols = 0;
+    int col = 0;
+    for (const char* c = text; *c; c++)
     {
-        return;
+        if (*c == '\n') { (*lines)++; col = 0; } else if (++col > *cols) *cols = col;
     }
-    gpu_set_target(NULL);
-    int w, h;
-    const int S = gpu_overlay_begin(&w, &h); // pixels per font pixel
-    float p[16];
-    ortho(p, 0, (float)w, (float)h, 0);
-    gpu_set_projection(p);
-    gpu_set_modelview(kIdentity);
-    // Backing box, then the text.
-    int lines = 1, cols = 0, col = 0;
-    for (const char* c = s_overlay; *c; c++)
-    {
-        if (*c == '\n') { lines++; col = 0; } else if (++col > cols) cols = col;
-    }
-    std::vector<float> q;
-    overlay_rect(q, 4, 4, 12 + cols * 6 * S, 12 + lines * 9 * S);
-    overlay_draw(q, RwRGBA{ 0, 0, 0, 153 });
-    q.clear();
-    int x0 = 8, x = x0, y = 8;
-    for (const char* c = s_overlay; *c; c++)
+}
+
+// One overlay string's glyphs, appended to a quad list.
+static void overlay_text(std::vector<float>& q, const char* text, int x, int y, int S)
+{
+    int x0 = x;
+    for (const char* c = text; *c; c++)
     {
         char ch = *c >= 'a' && *c <= 'z' ? *c - 32 : *c;
         if (ch == '\n')
@@ -2030,7 +2038,66 @@ static void draw_overlay()
         }
         x += 6 * S;
     }
-    overlay_draw(q, RwRGBA{ 255, 255, 77, 255 });
+}
+
+static void draw_overlay()
+{
+    if (!s_overlay[0] && !s_banner[0] && !s_timer[0])
+    {
+        return;
+    }
+    gpu_set_target(NULL);
+    int w, h;
+    const int S = gpu_overlay_begin(&w, &h); // pixels per font pixel
+    float p[16];
+    ortho(p, 0, (float)w, (float)h, 0);
+    gpu_set_projection(p);
+    gpu_set_modelview(kIdentity);
+    std::vector<float> q;
+    int lines, cols;
+    if (s_overlay[0])
+    {
+        // Backing box at the top left, then the text.
+        overlay_measure(s_overlay, &lines, &cols);
+        overlay_rect(q, 4, 4, 12 + cols * 6 * S, 12 + lines * 9 * S);
+        overlay_draw(q, RwRGBA{ 0, 0, 0, 153 });
+        q.clear();
+        overlay_text(q, s_overlay, 8, 8, S);
+        overlay_draw(q, RwRGBA{ 255, 255, 77, 255 });
+    }
+    if (s_banner[0])
+    {
+        if (s_bannerDim)
+        {
+            q.clear();
+            overlay_rect(q, 0, 0, w, h);
+            overlay_draw(q, RwRGBA{ 0, 0, 0, 200 });
+        }
+        overlay_measure(s_banner, &lines, &cols);
+        const int bw = cols * 6 * S, bh = lines * 9 * S;
+        const int x = (w - bw) / 2, y = (h - bh) / 2;
+        q.clear();
+        overlay_rect(q, x - 10, y - 10, x + bw + 10, y + bh + 10);
+        overlay_draw(q, RwRGBA{ 0, 0, 0, 200 });
+        q.clear();
+        overlay_text(q, s_banner, x, y, S);
+        overlay_draw(q, RwRGBA{ 255, 255, 77, 255 });
+    }
+    if (s_timer[0])
+    {
+        // Bottom right, at twice the overlay's scale so the clock reads from
+        // across the room.
+        const int T = S * 2;
+        overlay_measure(s_timer, &lines, &cols);
+        const int tw = cols * 6 * T, th = lines * 9 * T;
+        const int x = w - tw - 16, y = h - th - 16;
+        q.clear();
+        overlay_rect(q, x - 8, y - 8, x + tw + 8, y + th + 8);
+        overlay_draw(q, RwRGBA{ 0, 0, 0, 160 });
+        q.clear();
+        overlay_text(q, s_timer, x, y, T);
+        overlay_draw(q, RwRGBA{ 255, 255, 255, 255 });
+    }
 }
 
 // ---------------------------------------------------------------- direct GX calls

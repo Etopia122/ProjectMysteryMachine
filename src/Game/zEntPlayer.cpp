@@ -523,6 +523,9 @@ void zGustUpdateEnt(_xEnt* ent, _xScene* sc, float dt, void* fdata);
 unsigned int zSurfaceGetStep(xSurface* surf);
 void zSceneGameStatsTally_death();
 void zGameStateSwitch(signed int state);
+#ifdef PC_PORT
+extern "C" void pc_timetrial_player_died();
+#endif
 void Shaggy1_ChooseThrowTarget(_zEnt* ent);
 void Shaggy1_PlayerUpdate(_zEnt* ent, _xScene* sc, float dt);
 void Shaggy8_CallToPlayer();
@@ -5253,6 +5256,14 @@ signed int zEntPlayer_Damage(xBase* src, unsigned int damage)
     if (globals.player.Health == 0)
     {
         globals.player.DamageTimer = 10.0f;
+#ifdef PC_PORT
+        // Time trial mode: the last hit point is the end of the run, before the
+        // game's own ten-second death timer runs out.
+        if (damage)
+        {
+            pc_timetrial_player_died();
+        }
+#endif
         if (globals.player.ent.driver != NULL)
         {
             globals.player.ent.driver = NULL;

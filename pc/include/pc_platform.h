@@ -82,6 +82,14 @@ void pc_achievements_event(const char* name);
 void pc_achievements_save_loaded(void);
 void pc_achievements_casual(const char* reason);
 
+// Time trial mode (pc/src/timetrial.cpp, pc/docs/timetrial.md): PC_TIMETRIAL=1-4
+// starts a boss trial. Once per frame, the fail/rank screens' keys, and the
+// scene the trial starts its run in.
+void pc_timetrial_frame(void);
+int pc_timetrial_key(int key);
+int pc_timetrial_phase(void);
+unsigned int pc_timetrial_boot_scene(unsigned int fallback);
+
 // The platform's key names for the menu's hints.
 enum { PC_HINT_MENU, PC_HINT_SAVE, PC_HINT_RETURN };
 const char* pc_debug_key_hint(int which);

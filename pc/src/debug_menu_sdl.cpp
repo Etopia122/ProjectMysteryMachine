@@ -31,6 +31,36 @@ extern "C" void pc_set_clipboard(const char* text)
     SDL_SetClipboardText(text);
 }
 
+// The time trial mode's fail and rank screens (pc/src/timetrial.cpp): A
+// restarts, B goes to the title, and while one is up the game gets no input.
+extern "C" int pc_timetrial_key(int key);
+extern "C" int pc_timetrial_phase();
+
+bool pc_timetrial_event(const SDL_Event& e)
+{
+    if (e.type == SDL_KEYDOWN)
+    {
+        switch (e.key.keysym.sym)
+        {
+        case SDLK_RETURN:
+        case SDLK_SPACE: return pc_timetrial_key(PC_MENU_OK) != 0;
+        case SDLK_ESCAPE:
+        case SDLK_BACKSPACE: return pc_timetrial_key(PC_MENU_BACK) != 0;
+        default: return pc_timetrial_phase() != 0;
+        }
+    }
+    if (e.type == SDL_CONTROLLERBUTTONDOWN)
+    {
+        switch (e.cbutton.button)
+        {
+        case SDL_CONTROLLER_BUTTON_A: return pc_timetrial_key(PC_MENU_OK) != 0;
+        case SDL_CONTROLLER_BUTTON_B: return pc_timetrial_key(PC_MENU_BACK) != 0;
+        default: return pc_timetrial_phase() != 0;
+        }
+    }
+    return false;
+}
+
 // Handles one SDL event; returns true if it was consumed.
 bool pc_debug_menu_event(const SDL_Event& e)
 {

@@ -296,12 +296,14 @@ extern "C" void pc_exit(int code)
 }
 
 bool pc_debug_menu_event(const SDL_Event& e);
+bool pc_timetrial_event(const SDL_Event& e);
 
 
 // Window/system events; called once per presented frame.
 void pc_events_pump()
 {
     pc_achievements_frame();
+    pc_timetrial_frame();
     pc_debug_menu_frame();
     pc_debug_hooks_frame();
     // PC_FPTRAP=N: trap invalid FP operations from the Nth presented frame on.
@@ -318,7 +320,7 @@ void pc_events_pump()
             SDL_Quit();
             exit(0);
         }
-        if (pc_debug_menu_event(e))
+        if (pc_debug_menu_event(e) || pc_timetrial_event(e))
         {
             continue;
         }
