@@ -60,7 +60,7 @@ extern "C" void pc_debug_hooks_frame()
                                         "PC_ALLWARPS", "PC_UPGRADES", "PC_WARPSEEN", "PC_EVENT",    "PC_BOSSDMG",
                                         "PC_BOSSKILL", "PC_HURT",     "PC_MENU",     "PC_SNACKS",   "PC_TOKENS",
                                         "PC_AREAS",    "PC_CLUES",    "PC_DEATHS",   "PC_SCARES",
-                                        "PC_CUTSCENES", "PC_SAVELOAD", "PC_MASTERMIND", "PC_TT_SCENE" };
+                                        "PC_CUTSCENES", "PC_SAVELOAD", "PC_MASTERMIND", "PC_TT_SCENE", "PC_ENDGAME" };
         for (int i = 0; i < (int)(sizeof(cheats) / sizeof(cheats[0])); i++)
         {
             if (getenv(cheats[i]))

@@ -183,6 +183,27 @@ static signed char axis8(Sint16 v)
     return (signed char)(x > 127 ? 127 : x < -127 ? -127 : x);
 }
 
+// What the pad says, one bit per PC_MENU_* index (pc/include/pc_platform.h):
+// read every frame, and while a time trial page or screen has the pad
+// (pc/src/timetrial.cpp) PADRead hands the game nothing and leaves them here
+// for the screen's own use.
+static unsigned int s_menu;
+
+extern "C" unsigned int pc_pad_buttons() { return s_menu; }
+
+static unsigned int menu_bits(unsigned short b)
+{
+    unsigned int bits = 0;
+    if (b & PAD_BUTTON_UP) bits |= 1u << PC_MENU_UP;
+    if (b & PAD_BUTTON_DOWN) bits |= 1u << PC_MENU_DOWN;
+    if (b & PAD_BUTTON_LEFT) bits |= 1u << PC_MENU_LEFT;
+    if (b & PAD_BUTTON_RIGHT) bits |= 1u << PC_MENU_RIGHT;
+    if (b & PAD_BUTTON_A) bits |= 1u << PC_MENU_OK;
+    if (b & PAD_BUTTON_B) bits |= 1u << PC_MENU_BACK;
+    if (b & PAD_BUTTON_Y) bits |= 1u << PC_MENU_Y;
+    return bits;
+}
+
 unsigned int PADRead(PADStatus* status)
 {
     memset(status, 0, sizeof(PADStatus) * 4);
@@ -193,6 +214,7 @@ unsigned int PADRead(PADStatus* status)
     SDL_PumpEvents();
     open_controller();
     PADStatus& p = status[0];
+    s_menu = 0;
     if (pc_debug_menu_active())
     {
         return 0x80000000; // the debug menu has the keyboard and controller
@@ -282,6 +304,20 @@ unsigned int PADRead(PADStatus* status)
     pc_autopad(&b, &ax, &ay);
     sx = ax;
     sy = ay;
+    s_menu = menu_bits(b);
+    if (pc_timetrial_blocks_input())
+    {
+        // A time trial page or screen has the pad: the game gets nothing, and
+        // the screen reads the buttons from pc_pad_buttons. Everything is
+        // released, not left as it was: a button still down would be held for
+        // the game, and the menu's own row would be chosen again every frame.
+        p.button = 0;
+        p.stickX = p.stickY = p.substickX = p.substickY = 0;
+        p.triggerLeft = p.triggerRight = 0;
+        p.analogA = p.analogB = 0;
+        p.err = PAD_ERR_NONE;
+        return 0x80000000;
+    }
     p.button = b;
     p.stickX = (signed char)sx;
     p.stickY = (signed char)sy;

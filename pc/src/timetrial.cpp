@@ -28,14 +28,24 @@ void pc_tt_hold_health();
 int pc_tt_warp_to(unsigned int scene);
 void pc_tt_quit_to_title();
 unsigned int pc_tt_scene();
+int pc_tt_at_menu();
+int pc_tt_start_new_game();
+// This file's own, for the pad's buttons (pc/src/pad.cpp).
+int pc_timetrial_input(int what);
+int pc_tt_menu_row();
 // Renderer (pc/rw/rw_render.cpp).
 void pc_render_set_banner(const char* text, int dim);
 void pc_render_set_timer(const char* text);
+void pc_render_set_hint(const char* text);
 }
+
+// The game side (src/Game/zPCTimeTrial.cpp): the menu's own way back from the
+// page's key: choosing the row, which plays the menu's own camera and timer.
+extern "C" void pc_tt_menu_choose();
 
 namespace {
 
-enum Phase { OFF, INTRO, RUNNING, FAILED, RANKED };
+enum Phase { OFF, INTRO, RUNNING, FAILED, RANKED, PAGE };
 
 // Provisional rank times in seconds, best first: S, A, B, C; slower than C is a
 // D. The design records the S times from real runs; until they exist these are
@@ -54,10 +64,16 @@ RankTimes kTimes[] = {
 
 Phase s_phase = OFF;
 int s_trial = -1;
+int s_cursor;        // the trial page's row
+int s_menuTrial = -1; // the page's choice, until the new game boots
 unsigned int s_startScene, s_bossScene;
 unsigned int s_lastTick, s_timeMs, s_introMs;
 bool s_rulesApplied;
 char s_result[64]; // the rank letter, once the trial is done
+// When the page opened: the press that opened it (the menu row's A) must not
+// also choose a trial, so keys are ignored for a moment.
+unsigned int s_pageOpenedMs;
+const unsigned int kPageSettle = 250;
 
 unsigned int scene_id_from_text(const char* s)
 {
@@ -141,24 +157,107 @@ void quit_to_title()
     pc_tt_quit_to_title();
 }
 
+// The Time Trial page's two ways out. Starting is a new game beyond the menu
+// (pc_tt_start_new_game), so the trial is remembered until that new game asks
+// for its scene (pc_timetrial_boot_scene).
+void close_page()
+{
+    s_phase = OFF;
+    pc_render_set_banner("", 0);
+    pc_render_set_timer("");
+}
+
+void start_from_page()
+{
+    int trial = s_cursor;
+    pc_log("[tt] page: trial %d %s", trial + 1, pc_tt_name(trial));
+    close_page();
+    s_menuTrial = trial;
+    if (!pc_tt_start_new_game())
+    {
+        s_menuTrial = -1;
+        pc_log("[tt] page: the menu did not take the start");
+    }
+}
+
+// The page's words, set when it opens and after every key. The load screen it
+// comes up over runs its own loop, so the once-a-frame update below is not
+// guaranteed to run while that screen is up.
+void show_page()
+{
+    char list[512];
+    char banner[256];
+    list[0] = 0;
+    for (int i = 0; i < pc_tt_count(); i++)
+    {
+        snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s%c %s", i ? "\n" : "",
+                 i == s_cursor ? '>' : ' ', pc_tt_name(i));
+    }
+    snprintf(banner, sizeof(banner), "TIME TRIAL\n\n%s\n\nA  START\nB  BACK", list);
+    pc_render_set_banner(banner, 1);
+    pc_render_set_timer("");
+}
+
+// The pad, for the page and the fail/rank screens: pc/src/pad.cpp reports the
+// buttons whether or not the game is being given them, and only a press counts
+// (a button held from before the screen came up is not an input).
+void read_pad()
+{
+    static unsigned int prev;
+    unsigned int pad = pc_pad_buttons();
+    unsigned int down = pad & ~prev;
+    prev = pad;
+    if (down & (1u << PC_MENU_UP))
+    {
+        pc_timetrial_input(PC_TT_PREV);
+    }
+    else if (down & (1u << PC_MENU_DOWN))
+    {
+        pc_timetrial_input(PC_TT_NEXT);
+    }
+    else if (down & (1u << PC_MENU_OK))
+    {
+        pc_timetrial_input(PC_TT_OK);
+    }
+    else if (down & (1u << PC_MENU_BACK))
+    {
+        pc_timetrial_input(PC_TT_BACK);
+    }
+    else if (down & (1u << PC_MENU_Y))
+    {
+        pc_timetrial_input(PC_TT_OPEN);
+    }
+}
+
 } // namespace
 
 // The scene New Game starts in (zMain.cpp through pc_debug_start_scene): a
 // trial replaces it with its own first scene.
 extern "C" unsigned int pc_timetrial_boot_scene(unsigned int fallback)
 {
-    const char* v = getenv("PC_TIMETRIAL");
-    if (!v || !*v || s_phase != OFF)
+    if (s_phase != OFF)
     {
         return fallback;
     }
-    int n = atoi(v);
-    if (n < 1 || n > pc_tt_count())
+    // The page's choice first; PC_TIMETRIAL is the developer switch for starting
+    // a trial without the menu.
+    s_trial = s_menuTrial;
+    s_menuTrial = -1;
+    if (s_trial < 0)
     {
-        pc_log("[tt] PC_TIMETRIAL=%s: trials are 1-%d", v, pc_tt_count());
-        return fallback;
+        const char* v = getenv("PC_TIMETRIAL");
+        if (!v || !*v)
+        {
+            return fallback;
+        }
+        int n = atoi(v);
+        if (n < 1 || n > pc_tt_count())
+        {
+            pc_log("[tt] PC_TIMETRIAL=%s: trials are 1-%d", v, pc_tt_count());
+            return fallback;
+        }
+        s_trial = n - 1;
     }
-    s_trial = n - 1;
     s_startScene = pc_tt_start_scene(s_trial);
     s_bossScene = pc_tt_boss_scene(s_trial);
     // Testing: PC_TT_SCENE=<id> starts the trial at that scene, so the harness
@@ -187,7 +286,13 @@ extern "C" void pc_timetrial_frame()
 {
     if (s_phase == OFF)
     {
+        read_pad(); // the menu's row is the way in; this is its keyboard shortcut
         return;
+    }
+    read_pad();
+    if (s_phase == OFF)
+    {
+        return; // the pad's B closed the page
     }
     unsigned int now = pc_ticks_ms();
     unsigned int dt = now - s_lastTick;
@@ -248,11 +353,19 @@ extern "C" void pc_timetrial_frame()
         pc_render_set_timer(clock);
         break;
     case RANKED:
-        snprintf(banner, sizeof(banner), "TRIAL COMPLETE\n\nTIME  %s\nRANK  %s\n\nA  RETRY\nB  MAIN MENU", clock,
-                 s_result);
+        // The same spacing as the fail screen: a blank line between the entries.
+        snprintf(banner, sizeof(banner), "TRIAL COMPLETE\n\nTIME  %s\n\nRANK  %s\n\nA  RETRY\nB  MAIN MENU",
+                 clock, s_result);
         pc_render_set_banner(banner, 1);
         pc_render_set_timer(clock);
         break;
+    case PAGE:
+    {
+        // The design's page beside New Game and Load Game: the four trials, the
+        // cursor on one, and the keys. The screen stays dimmed behind it.
+        show_page();
+        break;
+    }
     default:
         break;
     }
@@ -299,23 +412,86 @@ extern "C" void pc_timetrial_player_died()
     pc_log("[tt] failed trial %d after %.1fs", s_trial + 1, s_timeMs / 1000.0);
 }
 
-// Overlay input while a fail or rank screen is up: A restarts, B goes to the
-// title. Returns nonzero when the key was used.
-extern "C" int pc_timetrial_key(int key)
+// The main menu's own Time Trial row (a finished game's, see
+// src/Game/zPCTimeTrial.cpp) asks for the page, exactly as the keyboard does: the
+// list is the same one either way.
+extern "C" void pc_timetrial_page_open()
 {
-    if (s_phase != FAILED && s_phase != RANKED)
+    // The row has hidden the menu's own list by now, so this cannot wait for it
+    // to be on screen: the row is the proof that the page is wanted.
+    if (s_phase == OFF && pc_tt_menu_row())
     {
+        s_cursor = 0;
+        s_phase = PAGE;
+        s_pageOpenedMs = pc_ticks_ms();
+        pc_log("[tt] page open");
+        show_page();
+    }
+}
+
+// The page and the fail/rank screens' input: the SDL layer's keys and the pad's
+// buttons both come here, and a screen that is up takes everything, so nothing
+// reaches the game behind it.
+extern "C" int pc_timetrial_input(int what)
+{
+    switch (s_phase)
+    {
+    case PAGE:
+        if (pc_ticks_ms() - s_pageOpenedMs < kPageSettle)
+        {
+            return 1;
+        }
+        if (what == PC_TT_PREV)
+        {
+            s_cursor = (s_cursor + pc_tt_count() - 1) % pc_tt_count();
+            show_page();
+        }
+        else if (what == PC_TT_NEXT)
+        {
+            s_cursor = (s_cursor + 1) % pc_tt_count();
+            show_page();
+        }
+        else if (what == PC_TT_OK)
+        {
+            start_from_page();
+        }
+        else if (what == PC_TT_BACK)
+        {
+            pc_log("[tt] page closed");
+            close_page();
+            return 0; // the screen under the page gets the B and goes back itself
+        }
+        return 1;
+    case FAILED:
+    case RANKED:
+        if (what == PC_TT_OK)
+        {
+            retry();
+        }
+        else if (what == PC_TT_BACK)
+        {
+            quit_to_title();
+        }
+        return 1;
+    default:
+        if (what == PC_TT_OPEN && s_phase == OFF && pc_tt_menu_row())
+        {
+            s_cursor = 0;
+            pc_tt_menu_choose(); // the menu's own transition, then the page
+            return 1;
+        }
         return 0;
     }
-    if (key == PC_MENU_OK)
-    {
-        retry();
-    }
-    else if (key == PC_MENU_BACK)
-    {
-        quit_to_title();
-    }
-    return 1;
 }
+
+// A page or a screen is up: the game gets no input (pc/src/pad.cpp).
+extern "C" int pc_timetrial_blocks_input()
+{
+    return s_phase == PAGE || s_phase == FAILED || s_phase == RANKED;
+}
+
+// The fail and rank screens stop the world (zGame.cpp): the clock is already
+// stopped, and nothing done behind them can change the frame they show.
+extern "C" int pc_timetrial_holds_world() { return s_phase == FAILED || s_phase == RANKED; }
 
 extern "C" int pc_timetrial_phase() { return s_phase; }

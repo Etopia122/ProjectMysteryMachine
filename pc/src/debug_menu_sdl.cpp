@@ -31,10 +31,12 @@ extern "C" void pc_set_clipboard(const char* text)
     SDL_SetClipboardText(text);
 }
 
-// The time trial mode's fail and rank screens (pc/src/timetrial.cpp): A
-// restarts, B goes to the title, and while one is up the game gets no input.
-extern "C" int pc_timetrial_key(int key);
-extern "C" int pc_timetrial_phase();
+// The time trial mode's page and fail/rank screens (pc/src/timetrial.cpp). The
+// keyboard comes in here; the pad's buttons, Y to open the page included, reach
+// the same calls from PADRead (pc/src/pad.cpp), so nothing is taken from the
+// controller twice.
+extern "C" int pc_timetrial_input(int what);
+extern "C" int pc_timetrial_blocks_input();
 
 bool pc_timetrial_event(const SDL_Event& e)
 {
@@ -42,20 +44,15 @@ bool pc_timetrial_event(const SDL_Event& e)
     {
         switch (e.key.keysym.sym)
         {
-        case SDLK_RETURN:
-        case SDLK_SPACE: return pc_timetrial_key(PC_MENU_OK) != 0;
+        // Space is the pad's A in the port's bindings, so it is read from the pad
+        // rather than here, with the rest of the buttons.
+        case SDLK_UP: return pc_timetrial_input(PC_TT_PREV) != 0;
+        case SDLK_DOWN: return pc_timetrial_input(PC_TT_NEXT) != 0;
+        case SDLK_RETURN: return pc_timetrial_input(PC_TT_OK) != 0;
         case SDLK_ESCAPE:
-        case SDLK_BACKSPACE: return pc_timetrial_key(PC_MENU_BACK) != 0;
-        default: return pc_timetrial_phase() != 0;
-        }
-    }
-    if (e.type == SDL_CONTROLLERBUTTONDOWN)
-    {
-        switch (e.cbutton.button)
-        {
-        case SDL_CONTROLLER_BUTTON_A: return pc_timetrial_key(PC_MENU_OK) != 0;
-        case SDL_CONTROLLER_BUTTON_B: return pc_timetrial_key(PC_MENU_BACK) != 0;
-        default: return pc_timetrial_phase() != 0;
+        case SDLK_BACKSPACE: return pc_timetrial_input(PC_TT_BACK) != 0;
+        case SDLK_t: return pc_timetrial_input(PC_TT_OPEN) != 0;
+        default: return pc_timetrial_blocks_input() != 0;
         }
     }
     return false;
