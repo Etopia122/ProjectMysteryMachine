@@ -577,19 +577,22 @@ def run_boss_damage(exe, ini, seconds):
 
 
 def run_timetrial(exe, ini, seconds):
-    """Time trial 1: the clock runs, a boss kill ranks the run, a hit ends it.
+    """The boss trials: the clock, a rank, the one hit point, the way in.
 
-    Both processes start the trial at the knight's own scene (PC_TT_SCENE)
-    rather than five areas back, so each lasts the harness's lifetime; the mode
-    is the same one. PC_TT_SCENE is a scene jump, so the session is casual.
+    The first runs start the trial at the knight's own scene (PC_TT_SCENE) rather
+    than five areas back, so each lasts the harness's lifetime; the mode is the
+    same one. PC_TT_SCENE is a scene jump, so the session is casual. The last two
+    runs are the fail screen's A, which the screen takes from the pad the game is
+    not being given, and the Time Trial page on the main menu, which needs no
+    switch at all.
     """
     log = log_path()
     ok = True
 
-    def one(env, label, wait):
+    def one(env, label, wait, autopad=AUTOPAD):
         offset = log_size(log) if log else 0
         print('run: %s, %s' % (exe.name, label))
-        proc = start(exe, ini, env, scene=False)
+        proc = start(exe, ini, env, scene=False, autopad=autopad)
         time.sleep(wait)
         stop(proc)
         return log_since(log, offset) if log else ''
@@ -628,6 +631,43 @@ def run_timetrial(exe, ini, seconds):
             if '[tt] finished' in text:
                 print('FAIL: trial %d reported a rank after a hit' % trial)
                 ok = False
+
+    # The fail screen holds the world and takes the pad: A on it restarts the
+    # trial from its first scene, with the rules put back.
+    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_HURT': '16'}, 'trial 1, retry', 28,
+               AUTOPAD + ',22:0100,22.3:0000')
+    if log:
+        if '[tt] retry trial 1' not in text:
+            print('FAIL: A on the fail screen did not restart the trial')
+            ok = False
+        elif '[tt] trial 1 running' not in text[text.index('[tt] retry trial 1'):]:
+            print('FAIL: the retried trial never started running')
+            ok = False
+
+    # The design's way in: a row of the main menu's own, under Load Game, that a
+    # finished game adds. Start opens the menu's list, two Downs reach the row, A
+    # the page, A the first trial, which starts in the trial's own first scene
+    # rather than a new game's.
+    text = one({'PC_ENDGAME': '1'}, 'the time trial row', 30,
+               '6:1000,6.15:0000,8:0004,8.15:0000,9:0004,9.15:0000,12:0100,12.15:0000,15:0100,15.3:0000')
+    if log:
+        for want in ('[tt] time trial row under load game', '[tt] page open',
+                     '[tt] trial 1 The Black Knight: start O003', '[tt] trial 1 running'):
+            if want not in text:
+                print('FAIL: the menu row never logged %r' % want)
+                ok = False
+
+    # Before the end the row is not there, and the same pad path lands on Options
+    # instead: no page, no trial.
+    text = one({}, 'the row before the end', 22,
+               '6:1000,6.15:0000,8:0004,8.15:0000,9:0004,9.15:0000,12:0100,12.15:0000')
+    if log:
+        if '[tt] time trial row under load game' in text:
+            print('FAIL: an unfinished game offered the time trial row')
+            ok = False
+        if '[tt] page open' in text or '[tt] trial 1' in text:
+            print('FAIL: an unfinished game opened the trials')
+            ok = False
     return ok
 
 

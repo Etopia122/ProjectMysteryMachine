@@ -364,6 +364,12 @@ void zGameSetup()
     zGameExtrasInit();
 }
 
+#ifdef PC_PORT
+// Time trial mode (pc/src/timetrial.cpp): its fail and rank screens hold the
+// world still.
+extern "C" int pc_timetrial_holds_world();
+#endif
+
 static void zGameCheats(float dt);
 signed int zGameIsNickCam2();
 static void zGameUpdateMode();
@@ -406,6 +412,7 @@ void zGameLoop()
     do
     {
         signed int paused;
+        signed int frozen = 0;
 
         sTimeCurrent = iTimeGet();
         sTimeElapsed = iTimeDiffSec(sTimeLast, sTimeCurrent);
@@ -428,8 +435,21 @@ void zGameLoop()
         zGameExtras(sTimeElapsed);
         xDrawBegin();
         paused = zGameIsPaused();
-        zSceneUpdate(sTimeElapsed);
-        zEntShaggy_UpdateDep();
+#ifdef PC_PORT
+        // Time trial mode: the fail and rank screens hold the world still, with
+        // the pad swallowed before any of it is read (pc/src/pad.cpp). The scene
+        // keeps drawing, so the banner sits over the frame it interrupted.
+        if (pc_timetrial_holds_world())
+        {
+            paused = 1;
+            frozen = 1;
+        }
+#endif
+        if (!frozen)
+        {
+            zSceneUpdate(sTimeElapsed);
+            zEntShaggy_UpdateDep();
+        }
         if (!paused)
         {
             globals.player.ent.update(&globals.player.ent, globals.sceneCur, sTimeElapsed);
@@ -438,9 +458,12 @@ void zGameLoop()
                      &globals.camera.hi_cam.mat.pos, 25.0f);
         xSndSetFrameFar(&xEntGetFrameMat(&globals.player.ent)->pos);
         xSndUpdate(sTimeElapsed);
-        zHud_Update((_xScene*)globals.sceneCur, sTimeElapsed);
-        xCameraUpdate(&globals.camera, sTimeElapsed);
-        zScene_UpdateFlyToInterface(sTimeElapsed);
+        if (!frozen)
+        {
+            zHud_Update((_xScene*)globals.sceneCur, sTimeElapsed);
+            xCameraUpdate(&globals.camera, sTimeElapsed);
+            zScene_UpdateFlyToInterface(sTimeElapsed);
+        }
         xCameraBegin(&globals.camera, 1);
         zVolume_OccludePrecalc(&globals.camera.hi_cam.mat.pos);
         zSceneRender();
@@ -460,9 +483,12 @@ void zGameLoop()
         }
         gLastVsyncFlip = gVsyncCount;
         xCameraShowRaster(&globals.camera);
-        zLaughUpdate(sTimeElapsed);
-        zMusicUpdate(sTimeElapsed);
-        zGameUpdateMode();
+        if (!frozen)
+        {
+            zLaughUpdate(sTimeElapsed);
+            zMusicUpdate(sTimeElapsed);
+            zGameUpdateMode();
+        }
         gFrameCount++;
         if (ostrich_delay > 0)
         {

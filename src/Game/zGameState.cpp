@@ -203,3 +203,13 @@ void zGameModeSwitch(eGameMode modeNew)
     gGameMode = modeNew;
     zEntEventAllOfType(sGameMode_DispatchTable[modeNew], 0x1E);
 }
+
+#ifdef PC_PORT
+// Time trial mode (src/Game/zPCTimeTrial.cpp, pc/src/timetrial.cpp): its page on
+// the main menu starts a run the way the menu's New Game does, by leaving the
+// menu for a new game.
+extern "C" void pc_tt_leave_menu_for_new_game()
+{
+    zGameModeSwitch(eGameMode_Game);
+}
+#endif

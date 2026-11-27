@@ -151,6 +151,11 @@ void zMenuExit()
     sInMenu = 0;
 }
 
+#ifdef PC_PORT
+// Time trial mode (src/Game/zPCTimeTrial.cpp): its row in the main menu.
+extern "C" void pc_tt_menu_setup();
+#endif
+
 void zMenuSetup()
 {
     zSceneSetup();
@@ -162,6 +167,9 @@ void zMenuSetup()
     zEntEventAll(0, 0, 0x57, 0);
     zEntEventAll(0, 0, 0x59, 0);
     zEntEvent(&globals.player.ent, 8);
+#ifdef PC_PORT
+    pc_tt_menu_setup();
+#endif
 }
 
 void zMenuFMVPlay(char* filename, unsigned int buttons, float time);

@@ -2081,7 +2081,9 @@ static void draw_overlay()
         overlay_draw(q, RwRGBA{ 0, 0, 0, 200 });
         q.clear();
         overlay_text(q, s_banner, x, y, S);
-        overlay_draw(q, RwRGBA{ 255, 255, 77, 255 });
+        // The game's own UI text colour (its UIFont assets are 0,255,0), so the
+        // mode's screens read as part of the menus they come from.
+        overlay_draw(q, RwRGBA{ 0, 255, 0, 255 });
     }
     if (s_timer[0])
     {
