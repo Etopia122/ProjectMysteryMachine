@@ -576,6 +576,48 @@ def run_boss_damage(exe, ini, seconds):
     return ok
 
 
+def run_timetrial(exe, ini, seconds):
+    """Time trial 1: the clock runs, a boss kill ranks the run, a hit ends it.
+
+    Both processes start the trial at the knight's own scene (PC_TT_SCENE)
+    rather than five areas back, so each lasts the harness's lifetime; the mode
+    is the same one. PC_TT_SCENE is a scene jump, so the session is casual.
+    """
+    log = log_path()
+    ok = True
+
+    def one(env, label, wait):
+        offset = log_size(log) if log else 0
+        print('run: %s, time trial 1, %s' % (exe.name, label))
+        proc = start(exe, ini, env, scene=False)
+        time.sleep(wait)
+        stop(proc)
+        return log_since(log, offset) if log else ''
+
+    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_BOSSKILL': '24'}, 'boss killed', 34)
+    if log:
+        for want in ('[tt] trial 1 running', '[tt] finished trial 1 in', 'rank '):
+            if want not in text:
+                print('FAIL: the ranked run never logged %r' % want)
+                ok = False
+        if 'rank ' in text and 'in 00:00' in text:
+            print('FAIL: the ranked run finished with no time on the clock')
+            ok = False
+        if '[tt] failed' in text:
+            print('FAIL: the ranked run reported a failure')
+            ok = False
+
+    text = one({'PC_TIMETRIAL': '1', 'PC_TT_SCENE': 'O008', 'PC_HURT': '16'}, 'hit point lost', 24)
+    if log:
+        if '[tt] failed trial 1 after' not in text:
+            print("FAIL: losing the trial's hit point did not end the run")
+            ok = False
+        if '[tt] finished' in text:
+            print('FAIL: the failed run reported a rank')
+            ok = False
+    return ok
+
+
 def run_without_launcher(exe, ini, seconds, session):
     log = log_path()
     offset = log_size(log) if log else 0
@@ -622,6 +664,7 @@ def main():
     results.append(('save screen and load', run_save_screen_load(exe, ini, seconds)))
     results.append(('boss defeats', run_bosses(exe, ini, seconds)))
     results.append(('boss damage path', run_boss_damage(exe, ini, seconds)))
+    results.append(('time trial', run_timetrial(exe, ini, seconds)))
     results.append(('without a launcher', run_without_launcher(
         exe, ini, 20, None)))
     results.append(('launcher gone', run_without_launcher(
