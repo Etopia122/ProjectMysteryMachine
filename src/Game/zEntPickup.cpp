@@ -153,6 +153,14 @@ float fn_800294A0(float t);
 
 void zHud_showSnack();
 
+// The gate's own opener, which the trial's gates use on touch instead of the
+// snack count (defined below).
+void zEntPickup_UnlockSnackGate(_xEnt* ent);
+#ifdef PC_PORT
+// A trial's rules are on (src/Game/zPCTimeTrial.cpp).
+extern "C" int pc_tt_rules_on();
+#endif
+
 unsigned int xStrHash(char* str);
 unsigned int xSndPlay(unsigned int id, float volL, float volR, float pitch, unsigned int priority,
                       unsigned int flags, unsigned int parentID);
@@ -720,6 +728,24 @@ void zEntPickup_FlyToInterface(_zEntPickup* ent, float dt)
 
 void zEntPickup_Update(_zEntPickup* ent, _xScene* sc, float dt)
 {
+#ifdef PC_PORT
+    // A time trial is timed and starts with every upgrade: its snack gates open
+    // on touch instead of taking snacks (pc/src/timetrial.cpp's design).
+    if (ent->p->pickupType == 1 && ent->p->pickupIndex == 9 && pc_tt_rules_on() &&
+        (ent->state & 0x40) && !(ent->state & 0x20) && globals.player.Health != 0)
+    {
+        _xVec3* sgpos = (_xVec3*)&ent->model->Mat->pos;
+        float sgr = 2.5f * globals.player.ent.bound.sph.r;
+        float sgdx = globals.player.ent.bound.sph.center.x - sgpos->x;
+        float sgdy = globals.player.ent.bound.sph.center.y - sgpos->y;
+        float sgdz = globals.player.ent.bound.sph.center.z - sgpos->z;
+        float sgd2 = sgdz * sgdz + (sgdx * sgdx + sgdy * sgdy);
+        if (sgd2 <= sgr * sgr)
+        {
+            zEntPickup_UnlockSnackGate((_xEnt*)ent);
+        }
+    }
+#endif
     if (ent->state & 8)
     {
         if (!(ent->p->pickupFlags & 1))

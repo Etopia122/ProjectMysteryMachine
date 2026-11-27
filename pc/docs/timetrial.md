@@ -31,8 +31,14 @@ change of its own, so it is a later pass.
 
 ## A run
 
-- The design's rules for trials 1–4: **one hit point**, **all upgrades**, and
-  the warp gates open.
+- The design's rules for trials 1–4: **one hit point**, **all upgrades**, the
+  warp gates open, and nothing gated on collecting. A run never has to find a
+  key or spend snacks: each scene of the run has its key counter walked down the
+  way the last key found walks it (so the locked door's own script fires and the
+  door opens, in `O003`, `G009` and `L011`), the keys still standing and the
+  locks on the door are hidden, and a snack gate opens on touch instead of at
+  the snack price. Story play is unchanged: the pickups read a trial-only flag
+  (`pc_tt_rules_on`).
 - The start screen: a dimmed screen, the trial's name and `START!`, and the
   clock in the bottom right. After three seconds of play the banner clears and
   the clock starts; it shows minutes and seconds, as the design asks.
@@ -117,8 +123,6 @@ seconds, and the frozen world in two screenshots taken seconds apart
 
 - The unlock rule for trial 5 (four S ranks), and its five hit points.
 - The full-game trial and its map-screen warping.
-- The snack gates and locked doors: the design opens them so a run cannot be
-  gated on collecting; the mode opens the warp gates only.
 - The timer and banners in the game's own font and art, and the rocket/START!
   styling of the design's mockup — the first pass uses the platform's overlay
   text.

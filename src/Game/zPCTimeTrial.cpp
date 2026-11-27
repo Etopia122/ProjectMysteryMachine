@@ -9,6 +9,7 @@
 #include "zGlobals.h"
 #include "zScene.h"
 #include "zUI.h"
+#include "zCounter.h"
 #include "xString.h"
 
 extern "C" {
@@ -42,6 +43,12 @@ extern "C" void pc_timetrial_page_open();
 // Set once the menu has offered the mode's row: a finished game's menu only.
 static int s_menuRow = 0;
 static _zUIFont* s_menuRowEnt = NULL;
+
+// A trial's rules are on: this scene is a run, not the story. The pickups read
+// it (zEntPickup.cpp, zEntPlayer.cpp) so only a trial's keys and gates open
+// themselves.
+static int s_rulesOn = 0;
+static unsigned int s_gatesScene; // the scene whose gates were opened for the run
 
 // One trial. The start scenes are the area table's own order: a trial starts
 // five areas before its boss's area, at the first scene there, except where the
@@ -119,6 +126,69 @@ extern "C" int pc_tt_apply_rules()
     globals.player.Health = 1;
     pc_dbg_all_upgrades();
     pc_dbg_all_warps();
+    s_rulesOn = 1;
+    s_gatesScene = 0; // the first frame opens this scene's gates
+    return 1;
+}
+
+// A trial is running: this is where the keys and the snack gates open without
+// being collected. Cleared when the run leaves for the title.
+extern "C" int pc_tt_rules_on() { return s_rulesOn; }
+
+// The gates a run must not be stopped by: a locked door that wants keys and the
+// keys themselves. The scene drives its door through its own counter (each key
+// found decrements it, and the last one fires the links that open the door), so
+// the counter is walked down the same way rather than the door being forced: the
+// door's own script runs. The keys still standing on the ledge and the planks on
+// the door are hidden with event 0x56, which removes them and their collision.
+// Returns nonzero once the scene's objects were there to open; a scene that is
+// still loading has none of them, and the caller tries again next frame.
+static int pc_tt_open_gates()
+{
+    zScene* s = globals.sceneCur;
+    _zCounter* keys;
+    xBase* keyGroup;
+    xBase* lockGroup;
+    char scene[5];
+    unsigned int i;
+    int walked = 0;
+
+    if (s == NULL)
+    {
+        return 0;
+    }
+    keys = (_zCounter*)zSceneFindObject(xStrHash("KEY_COUNTER"));
+    keyGroup = zSceneFindObject(xStrHash("KEYS_GRP"));
+    lockGroup = zSceneFindObject(xStrHash("LOCKS_GRP"));
+    if (keys == NULL && keyGroup == NULL && lockGroup == NULL)
+    {
+        return 0; // the level is not up yet
+    }
+    if (keys != NULL)
+    {
+        while (keys->count > 0 && walked < 16)
+        {
+            zEntEvent((xBase*)keys, (xBase*)keys, 0xC); // a key found: the door's own path
+            walked++;
+        }
+        keys->count = 0;
+    }
+    if (keyGroup != NULL)
+    {
+        zEntEvent((char*)"KEYS_GRP", 0x56); // the keys still on their ledge go
+    }
+    if (lockGroup != NULL)
+    {
+        zEntEvent((char*)"LOCKS_GRP", 0x56); // and the locks come off the door
+    }
+    globals.player.Inv_Key = 99; // anything scripted to read the count passes
+    for (i = 0; i < 4; i++)
+    {
+        scene[i] = (char)(s->sceneID >> (24 - i * 8));
+    }
+    scene[4] = 0;
+    pc_log("[tt] gates open in %s: key counter walked %d, keys %s, locks %s", scene, walked,
+           keyGroup ? "hidden" : "none", lockGroup ? "hidden" : "none");
     return 1;
 }
 
@@ -131,13 +201,26 @@ extern "C" void pc_tt_hold_health()
     {
         globals.player.Health = 1;
     }
+    // Each scene of the run gets its gates opened once, as a scene load resets
+    // them: a door the trial crosses must not be one it has to find keys for.
+    if (s_rulesOn && globals.sceneCur != NULL && globals.sceneCur->sceneID != s_gatesScene)
+    {
+        if (pc_tt_open_gates())
+        {
+            s_gatesScene = globals.sceneCur->sceneID;
+        }
+    }
 }
 
 extern "C" int pc_tt_warp_to(unsigned int scene) { return pc_dbg_warp(scene); }
 
 // Leaves the game loop; zMain shows the menu again on its next pass, which is
 // the title screen the pause menu's quit reaches as well.
-extern "C" void pc_tt_quit_to_title() { zGameStateSwitch(7); }
+extern "C" void pc_tt_quit_to_title()
+{
+    s_rulesOn = 0;
+    zGameStateSwitch(7);
+}
 
 // The design's way in: a Time Trial page beside New Game and Load Game. The menu
 // is a scripted scene whose items are entities, so there is no row this code can
