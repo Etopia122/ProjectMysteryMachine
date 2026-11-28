@@ -38,15 +38,16 @@ void zVarUnlockEndGame();
 void zEntEvent(xBase* to, unsigned int toEvent);
 signed int zUIFontEventCB(xBase* from, xBase* to, unsigned int toEvent, float* toParam,
                           xBase* toParamWidget);
+// zEntPickup.cpp's: takes a trial scene's snack gates out of it.
+signed int zEntPickup_PCHideSnackGates();
 extern "C" void pc_timetrial_page_open();
 
 // Set once the menu has offered the mode's row: a finished game's menu only.
 static int s_menuRow = 0;
 static _zUIFont* s_menuRowEnt = NULL;
 
-// A trial's rules are on: this scene is a run, not the story. The pickups read
-// it (zEntPickup.cpp, zEntPlayer.cpp) so only a trial's keys and gates open
-// themselves.
+// A trial's rules are on: this scene is a run, not the story. Only then does a
+// scene's locked door come open and its snack gates leave (pc_tt_hold_health).
 static int s_rulesOn = 0;
 static unsigned int s_gatesScene; // the scene whose gates were opened for the run
 
@@ -113,10 +114,9 @@ extern "C" int pc_tt_playing() { return !zMenuRunning() && globals.sceneCur != N
 
 extern "C" unsigned int pc_tt_scene() { return globals.sceneCur ? globals.sceneCur->sceneID : 0; }
 
-// The trial's rules that can be set from outside play: one hit point and every
-// upgrade. The gates are the game's own "all warp gates" cheat; the snack
-// gates and locked doors are entities in the scenes, which a first pass does
-// not open (pc/docs/timetrial.md, "Not built yet").
+// The trial's rules that can be set from outside play: one hit point, every
+// upgrade, and every warp gate open. A scene's locked door and snack gates are
+// entities in it, which the run opens as it enters (pc_tt_open_gates).
 extern "C" int pc_tt_apply_rules()
 {
     if (globals.sceneCur == NULL)
@@ -131,16 +131,14 @@ extern "C" int pc_tt_apply_rules()
     return 1;
 }
 
-// A trial is running: this is where the keys and the snack gates open without
-// being collected. Cleared when the run leaves for the title.
-extern "C" int pc_tt_rules_on() { return s_rulesOn; }
-
-// The gates a run must not be stopped by: a locked door that wants keys and the
-// keys themselves. The scene drives its door through its own counter (each key
-// found decrements it, and the last one fires the links that open the door), so
-// the counter is walked down the same way rather than the door being forced: the
-// door's own script runs. The keys still standing on the ledge and the planks on
-// the door are hidden with event 0x56, which removes them and their collision.
+// The gates a run must not be stopped by: a locked door that wants keys and its
+// keys, and the snack gates. The scene drives its door through its own counter
+// (each key found decrements it, and the last one fires the links that open the
+// door), so the counter is walked down the same way rather than the door being
+// forced: the door's own script runs. The keys still standing on the ledge and
+// the planks on the door are hidden with event 0x56, which removes them and
+// their collision. The snack gates are not just opened but taken out of the
+// scene, so a run never sees one (zEntPickup_PCHideSnackGates).
 // Returns nonzero once the scene's objects were there to open; a scene that is
 // still loading has none of them, and the caller tries again next frame.
 static int pc_tt_open_gates()
@@ -149,6 +147,7 @@ static int pc_tt_open_gates()
     _zCounter* keys;
     xBase* keyGroup;
     xBase* lockGroup;
+    signed int gates;
     char scene[5];
     unsigned int i;
     int walked = 0;
@@ -160,7 +159,8 @@ static int pc_tt_open_gates()
     keys = (_zCounter*)zSceneFindObject(xStrHash("KEY_COUNTER"));
     keyGroup = zSceneFindObject(xStrHash("KEYS_GRP"));
     lockGroup = zSceneFindObject(xStrHash("LOCKS_GRP"));
-    if (keys == NULL && keyGroup == NULL && lockGroup == NULL)
+    gates = zEntPickup_PCHideSnackGates();
+    if (keys == NULL && keyGroup == NULL && lockGroup == NULL && gates == 0)
     {
         return 0; // the level is not up yet
     }
@@ -187,8 +187,8 @@ static int pc_tt_open_gates()
         scene[i] = (char)(s->sceneID >> (24 - i * 8));
     }
     scene[4] = 0;
-    pc_log("[tt] gates open in %s: key counter walked %d, keys %s, locks %s", scene, walked,
-           keyGroup ? "hidden" : "none", lockGroup ? "hidden" : "none");
+    pc_log("[tt] gates open in %s: key counter walked %d, keys %s, locks %s, snack gates hidden %d",
+           scene, walked, keyGroup ? "hidden" : "none", lockGroup ? "hidden" : "none", gates);
     return 1;
 }
 

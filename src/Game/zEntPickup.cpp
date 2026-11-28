@@ -153,13 +153,8 @@ float fn_800294A0(float t);
 
 void zHud_showSnack();
 
-// The gate's own opener, which the trial's gates use on touch instead of the
-// snack count (defined below).
+// The gate's own opener (defined below).
 void zEntPickup_UnlockSnackGate(_xEnt* ent);
-#ifdef PC_PORT
-// A trial's rules are on (src/Game/zPCTimeTrial.cpp).
-extern "C" int pc_tt_rules_on();
-#endif
 
 unsigned int xStrHash(char* str);
 unsigned int xSndPlay(unsigned int id, float volL, float volR, float pitch, unsigned int priority,
@@ -728,24 +723,6 @@ void zEntPickup_FlyToInterface(_zEntPickup* ent, float dt)
 
 void zEntPickup_Update(_zEntPickup* ent, _xScene* sc, float dt)
 {
-#ifdef PC_PORT
-    // A time trial is timed and starts with every upgrade: its snack gates open
-    // on touch instead of taking snacks (pc/src/timetrial.cpp's design).
-    if (ent->p->pickupType == 1 && ent->p->pickupIndex == 9 && pc_tt_rules_on() &&
-        (ent->state & 0x40) && !(ent->state & 0x20) && globals.player.Health != 0)
-    {
-        _xVec3* sgpos = (_xVec3*)&ent->model->Mat->pos;
-        float sgr = 2.5f * globals.player.ent.bound.sph.r;
-        float sgdx = globals.player.ent.bound.sph.center.x - sgpos->x;
-        float sgdy = globals.player.ent.bound.sph.center.y - sgpos->y;
-        float sgdz = globals.player.ent.bound.sph.center.z - sgpos->z;
-        float sgd2 = sgdz * sgdz + (sgdx * sgdx + sgdy * sgdy);
-        if (sgd2 <= sgr * sgr)
-        {
-            zEntPickup_UnlockSnackGate((_xEnt*)ent);
-        }
-    }
-#endif
     if (ent->state & 8)
     {
         if (!(ent->p->pickupFlags & 1))
@@ -1821,6 +1798,45 @@ unsigned int zEntPickup_lastSnackInArea()
 {
     return !zEntPickup_snacksLeftInArea();
 }
+
+#ifdef PC_PORT
+// A trial's snack gates are gone before the player can see one: no gate to walk
+// up to and no snack price. What the game's own opener does first is done here
+// too (event 0x23 on the gate, which fires whatever links a scene gives it),
+// and then the gate is taken out of the scene without sound or prompt. Only a
+// run calls this (src/Game/zPCTimeTrial.cpp); story play is unchanged. Returns
+// how many gates the scene had, so a scene still loading (none of its entities
+// yet) can be retried.
+signed int zEntPickup_PCHideSnackGates()
+{
+    zScene* sc = globals.sceneCur;
+    signed int hidden = 0;
+
+    if (sc == NULL)
+    {
+        return 0;
+    }
+    for (signed int i = 0; i < sc->num_base; i++)
+    {
+        xBase* b = sc->base[i];
+        _zEntPickup* gate;
+        if (b == NULL || b->baseType != 4)
+        {
+            continue;
+        }
+        gate = (_zEntPickup*)b;
+        if (gate->p == NULL || gate->p->pickupType != 1 || gate->p->pickupIndex != 9)
+        {
+            continue;
+        }
+        zEntEvent((xBase*)gate, (xBase*)gate, 0x23); // what the opener fires first
+        gate->state &= ~0x3F;
+        gate->flags &= ~1;
+        hidden++;
+    }
+    return hidden;
+}
+#endif
 
 void zEntPickup_UnlockSnackGate(_xEnt* ent)
 {

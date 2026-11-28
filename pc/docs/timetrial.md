@@ -36,9 +36,10 @@ change of its own, so it is a later pass.
   key or spend snacks: each scene of the run has its key counter walked down the
   way the last key found walks it (so the locked door's own script fires and the
   door opens, in `O003`, `G009` and `L011`), the keys still standing and the
-  locks on the door are hidden, and a snack gate opens on touch instead of at
-  the snack price. Story play is unchanged: the pickups read a trial-only flag
-  (`pc_tt_rules_on`).
+  locks on the door are hidden, and the snack gates are taken out of the scene
+  before they are seen (`zEntPickup_PCHideSnackGates`: the opener's event fires
+  first, then the gate is hidden). Story play is unchanged: this runs only from
+  the run's per-frame rules (`pc_tt_hold_health`).
 - The start screen: a dimmed screen, the trial's name and `START!`, and the
   clock in the bottom right. After three seconds of play the banner clears and
   the clock starts; it shows minutes and seconds, as the design asks.
