@@ -12,6 +12,10 @@
 // interrupts disabled from the game's point of view.
 void pc_irq_post(std::function<void()> fn);
 
+// PC_DBG debug switches (PC_DBG=noat,nocull: names separated by commas or
+// spaces). Only whole names match, so "noatomic" is not "noat".
+bool pc_dbg_enabled(const char* name);
+
 // Run work as an "interrupt" right now, on the calling thread.
 void pc_irq_run(const std::function<void()>& fn);
 #endif
@@ -60,7 +64,8 @@ void pc_stall_note(int kind, unsigned long long ticks);
 void pc_set_clipboard(const char* text);
 
 // Debug menu (pc/src/debug_menu.cpp), driven by the platform's input.
-enum { PC_MENU_UP, PC_MENU_DOWN, PC_MENU_LEFT, PC_MENU_RIGHT, PC_MENU_OK, PC_MENU_BACK };
+enum { PC_MENU_UP, PC_MENU_DOWN, PC_MENU_LEFT, PC_MENU_RIGHT, PC_MENU_OK, PC_MENU_BACK, PC_MENU_Y };
+// PC_MENU_Y is the pad's Y: the Time Trial page's key on the main menu.
 void pc_debug_menu_toggle(void);
 int pc_debug_menu_key(int key);
 int pc_debug_menu_active(void);
@@ -82,13 +87,23 @@ void pc_achievements_event(const char* name);
 void pc_achievements_save_loaded(void);
 void pc_achievements_casual(const char* reason);
 
-// Time trial mode (pc/src/timetrial.cpp, pc/docs/timetrial.md): PC_TIMETRIAL=1-4
-// starts a boss trial. Once per frame, the fail/rank screens' keys, and the
-// scene the trial starts its run in.
+// Time trial mode (pc/src/timetrial.cpp, pc/docs/timetrial.md): the Time Trial
+// page on the main menu, or PC_TIMETRIAL=1-4, starts a boss trial. Once per
+// frame, the page and the fail/rank screens' input, and the scene the trial
+// starts its run in.
 void pc_timetrial_frame(void);
-int pc_timetrial_key(int key);
+enum { PC_TT_PREV, PC_TT_NEXT, PC_TT_OK, PC_TT_BACK, PC_TT_OPEN };
+int pc_timetrial_input(int what); // nonzero when the mode took the input
 int pc_timetrial_phase(void);
 unsigned int pc_timetrial_boot_scene(unsigned int fallback);
+// What the pads and the world do while one of the mode's screens is up: the game
+// gets no input (pc/src/pad.cpp), and the fail and rank screens no frames
+// (zGame.cpp).
+int pc_timetrial_blocks_input(void);
+int pc_timetrial_holds_world(void);
+// What the pad says, one bit per PC_MENU_* index: the mode's screens read it, so
+// they take the pad the same way whether or not the game is being given it.
+unsigned int pc_pad_buttons(void);
 
 // The platform's key names for the menu's hints.
 enum { PC_HINT_MENU, PC_HINT_SAVE, PC_HINT_RETURN };

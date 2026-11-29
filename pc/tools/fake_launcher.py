@@ -443,33 +443,34 @@ def run_save_screen_load(exe, ini, seconds):
     checked on the loaded game rather than only on the file.
     """
     name = 'achievements-pad'
-    card = BUILD / name / 'cardA'
-    save = card / 'ScoobyDoo00.dat'
+    save = BUILD / name / 'cardA' / 'ScoobyDoo00.dat'
     shutil.rmtree(BUILD / name, ignore_errors=True)
     log = log_path()
 
-    def save_at_point(snacks, pad, wait):
-        """Play, collect `snacks`, touch the save point and work the pad."""
-        offset = log_size(log) if log else 0
+    def save_at_point(snacks, pad=''):
+        """Play, collect `snacks`, touch the save point and work the pad.
+
+        Start at 2 s and New Game (A) at 3 s as every run does, the snacks at
+        12 s, the save point at 14 s and A on slot 0 at 16 s; `pad` adds the
+        presses after that (the overwrite prompt's). True once the card file is
+        written, or rewritten for a slot that already held a save.
+        """
         before = save.read_bytes() if save.is_file() else None
-        # Start is pressed at 2 s and New Game (A) at 3 s, as every run does;
-        # the snacks arrive at 12 s and the save point at 14 s opens the screen.
         print('run: %s, save point with %d snacks' % (exe.name, snacks))
         proc = start(exe, ini, {'PC_SAVE_DIR': name, 'PC_SNACKS': '12:%d' % snacks,
                                 'PC_SCENE': HUB, 'PC_TELEPORT': HUB_SAVEPOINT}, scene=False,
-                     autopad='2:1000,3:0100,4:0000,' + pad)
-        deadline = time.time() + wait
+                     autopad='2:1000,3:0100,4:0000,16:0100,16.15:0000' + pad)
+        deadline = time.time() + seconds
         while time.time() < deadline:
             if save.is_file() and save.read_bytes() != before:
                 break
             time.sleep(0.2)
-        time.sleep(0.5)
+        time.sleep(0.5)  # let the card finish writing before the process goes
         stop(proc)
         return save.is_file() and save.read_bytes() != before
 
     # Phase 1: an empty card, so A on slot 0 saves it.
-    saved = save_at_point(3, '16:0100,16.15:0000', seconds)
-    if not saved:
+    if not save_at_point(3):
         print('FAIL: the save point opened the save screen but the pad wrote no card file')
         shutil.rmtree(BUILD / name, ignore_errors=True)
         return False
@@ -479,11 +480,9 @@ def run_save_screen_load(exe, ini, seconds):
     if not ok:
         print('FAIL: the card file is not the 40 KiB save of the hub it was written in')
 
-    # Phase 2: the same slot again. Its overwrite prompt starts on NO, so Down
-    # moves to YES and A confirms it.
-    overwritten = save_at_point(5, '16:0100,16.15:0000,19:0004,19.15:0000,21:0100,21.15:0000',
-                                seconds)
-    if not overwritten:
+    # Phase 2: the same slot again; its overwrite prompt starts on NO, so Down
+    # moves to YES and A confirms.
+    if not save_at_point(5, ',19:0004,19.15:0000,21:0100,21.15:0000'):
         print('FAIL: slot 0 kept its old save: the overwrite prompt was not confirmed')
         ok = False
 

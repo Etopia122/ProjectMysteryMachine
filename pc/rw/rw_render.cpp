@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <algorithm>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -95,11 +96,60 @@ static void prof_frame()
     frames = 0;
 }
 
-// PC_DBG=... render toggles.
+// PC_DBG=... render toggles, named whole and separated by commas or spaces:
+// PC_DBG=noat,nocull. Names are compared exactly, so one switch can no longer
+// switch on another by being a substring of it (PC_DBG=noatomic used to turn
+// off the alpha test as well, through "noat").
+bool pc_dbg_enabled(const char* what)
+{
+    struct Switches
+    {
+        std::vector<std::string> names;
+        Switches()
+        {
+            const char* e = getenv("PC_DBG");
+            for (const char* p = e; p && *p;)
+            {
+                while (*p == ',' || *p == ' ' || *p == '\t')
+                {
+                    p++;
+                }
+                const char* start = p;
+                while (*p && *p != ',' && *p != ' ' && *p != '\t')
+                {
+                    p++;
+                }
+                if (p > start)
+                {
+                    names.push_back(std::string(start, p));
+                }
+            }
+            if (!names.empty())
+            {
+                // In the log, so a bug report shows which switches were on.
+                std::string list;
+                for (size_t i = 0; i < names.size(); i++)
+                {
+                    list += (i ? "," : "") + names[i];
+                }
+                pc_log("[debug] PC_DBG switches: %s", list.c_str());
+            }
+        }
+    };
+    static Switches switches;
+    for (size_t i = 0; i < switches.names.size(); i++)
+    {
+        if (switches.names[i] == what)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool dbg_has(const char* what)
 {
-    static const char* dbg = getenv("PC_DBG");
-    return dbg && strstr(dbg, what);
+    return pc_dbg_enabled(what);
 }
 
 static bool s_open;
@@ -1614,9 +1664,10 @@ static void end_2d()
 
 // On a screen wider than 4:3, 2D that spans the game's whole width:
 // untextured (fades, letterbox bars) it spans the whole screen (returns the
-// vertices moved out to the edges, a copy); textured (full-screen pictures like
-// the warp map) it stays 4:3 in the middle, between black side bars as
-// transparent as it is. Else returns v.
+// vertices moved out to the edges, a copy), and so does a screen copy (the
+// pause menu's dimming); textured artwork (full-screen pictures like the warp
+// map) stays 4:3 in the middle, between black side bars as transparent as it
+// is. Else returns v.
 // 2D of a HUD element hugging a side (pc_render_hud_shift): a moved copy.
 static RwIm2DVertex* im2d_hud(RwIm2DVertex* v, int n)
 {
@@ -1937,10 +1988,12 @@ static const struct { char c; unsigned char rows[7]; } s_font[] = {
 };
 
 static char s_overlay[4096];
-// The time trial mode's two pieces (pc/src/timetrial.cpp): a centred banner
-// over a dimmed screen, and the run's clock in the bottom right corner.
+// The time trial mode's pieces (pc/src/timetrial.cpp): a centred banner over a
+// dimmed screen, the run's clock in the bottom right corner, and the line that
+// says how to open the mode's page on the main menu.
 static char s_banner[1024];
 static char s_timer[64];
+static char s_hint[64];
 static int s_bannerDim;
 
 extern "C" void pc_render_set_overlay(const char* text)
@@ -1957,6 +2010,11 @@ extern "C" void pc_render_set_banner(const char* text, int dim)
 extern "C" void pc_render_set_timer(const char* text)
 {
     snprintf(s_timer, sizeof(s_timer), "%s", text ? text : "");
+}
+
+extern "C" void pc_render_set_hint(const char* text)
+{
+    snprintf(s_hint, sizeof(s_hint), "%s", text ? text : "");
 }
 
 static void overlay_rect(std::vector<float>& q, int x0, int y0, int x1, int y1)
@@ -2042,7 +2100,7 @@ static void overlay_text(std::vector<float>& q, const char* text, int x, int y, 
 
 static void draw_overlay()
 {
-    if (!s_overlay[0] && !s_banner[0] && !s_timer[0])
+    if (!s_overlay[0] && !s_banner[0] && !s_timer[0] && !s_hint[0])
     {
         return;
     }
@@ -2098,6 +2156,21 @@ static void draw_overlay()
         overlay_draw(q, RwRGBA{ 0, 0, 0, 160 });
         q.clear();
         overlay_text(q, s_timer, x, y, T);
+        overlay_draw(q, RwRGBA{ 255, 255, 255, 255 });
+    }
+    if (s_hint[0])
+    {
+        // The same corner as the clock, at the overlay's own size: it is a note
+        // beside the menu, not a thing to read from across the room, and the two
+        // are never up together (the hint is for the menu, the clock for a run).
+        overlay_measure(s_hint, &lines, &cols);
+        const int hw = cols * 6 * S, hh = lines * 9 * S;
+        const int x = w - hw - 12, y = h - hh - 12;
+        q.clear();
+        overlay_rect(q, x - 6, y - 6, x + hw + 6, y + hh + 6);
+        overlay_draw(q, RwRGBA{ 0, 0, 0, 160 });
+        q.clear();
+        overlay_text(q, s_hint, x, y, S);
         overlay_draw(q, RwRGBA{ 255, 255, 255, 255 });
     }
 }
