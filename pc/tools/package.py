@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # Puts together the PC release folder and archive, both named
-# "ProjectMysteryMachine <version> <arch>" (e.g. ProjectMysteryMachine 0.3.1
-# x86.zip): the launcher, the game, SDL2.dll + libwinpthread-1.dll,
+# "ProjectMysteryMachine-Windows <version>" (e.g.
+# ProjectMysteryMachine-Windows 0.3.2.zip; an x64 build keeps its architecture
+# in the name, as it is not the release yet): the launcher, the game, SDL2.dll
+# + libwinpthread-1.dll,
 # recomplauncher.json, a read-me and the third-party licences.
 # The version comes from pc/launcher/launcher.rc and the architecture from the
 # program itself, so a 32-bit and a 64-bit build name themselves correctly.
@@ -54,7 +56,11 @@ ARCH = MACHINES.get(pe_machine(BUILD / 'scooby.exe'))
 if not ARCH:
     raise SystemExit('%s: not an x86 or x64 program' % (BUILD / 'scooby.exe'))
 VERSION = launcher_version()
-NAME = 'ProjectMysteryMachine %s %s' % (VERSION, ARCH)
+# The 32-bit build is the release, so its name leaves the architecture out until
+# the 64-bit one ships beside it; x64 keeps it so the two cannot collide.
+NAME = 'ProjectMysteryMachine-Windows %s' % VERSION
+if ARCH != 'x86':
+    NAME += ' ' + ARCH
 OUT = Path('build/dist') / NAME
 
 

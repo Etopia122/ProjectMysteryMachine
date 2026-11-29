@@ -2,8 +2,8 @@
 # Check a packaged PC release: the launcher must be present, the game must be
 # present, and no game assets or disc images may be inside.
 # The archive and its top-level folder are named
-# "ProjectMysteryMachine <version> <arch>", so the folder name is read from the
-# archive instead of being assumed.
+# "ProjectMysteryMachine-Windows <version>" (an x64 build adds " x64"), so the
+# folder name is read from the archive instead of being assumed.
 # usage: python pc/tools/verify_release.py [ARCHIVE]
 import json, sys, zipfile
 from pathlib import Path
