@@ -50,24 +50,30 @@ The decompilation and the two ports are separate builds:
 - `pc/` builds **Project: Mystery Machine**, the native Windows port
   (`scooby.exe` and `scooby_launcher.exe`). `sh pc/tools/build.sh` builds only
   this port; `python pc/tools/package.py` makes the asset-free
-  `ProjectMysteryMachine.zip` release archive.
-- `n3ds/` builds the experimental New 3DS port (`.3dsx`/CIA). It has its own
-  `n3ds/tools/rebuild.sh` and is never part of a PC release.
+  `ProjectMysteryMachine <version> <arch>.zip` release archive (for example
+  `ProjectMysteryMachine 0.3.1 x86.zip`).
+- `deprecated/n3ds/` keeps the experimental New 3DS port for reference. It is
+  no longer built or released: the `3DS build` workflow is gone, and its scripts
+  still assume the old top-level path.
 
 The PC launcher extracts the game files from the player's own USA GameCube ISO
 (`GIHE78`) and starts the game. No game assets are stored in this repository or
 in the PC release archive. Releases are built by
 `.github/workflows/pc-release.yml` when a `v*` tag is pushed (it opens a draft
-release with the archive and its checksum); the 3DS job is separate and only
-uploads a `.3dsx` artifact.
+release with the archive and its checksum).
 
 Releases
 ========
 
 Pushing a `v*` tag builds the PC release in `.github/workflows/pc-release.yml`,
-which opens a **draft** release carrying `ProjectMysteryMachine.zip`,
-`ProjectMysteryMachine.zip.sha256`, and the notes from
-`docs/releases/vX.Y.Z.md` plus a generated **Verifying the download** block.
+which opens a **draft** release carrying
+`ProjectMysteryMachine <version> <arch>.zip` (for example
+`ProjectMysteryMachine 0.3.1 x86.zip`), the matching `.sha256`, and the notes
+from `docs/releases/vX.Y.Z.md` plus a generated **Verifying the download**
+block. The architecture in the name is `x86` for the 32-bit build and `x64`
+for the 64-bit one, so both can be published side by side; `x86` is the
+released build, and the 64-bit port is still work in progress
+(`PC_ARCH=x64 sh pc/tools/build.sh`).
 Nothing is public until the draft is reviewed and published. The archive is
 reproducible from the same tag and MSYS2 toolchain: the programs carry no build
 timestamp or checkout path (FFmpeg's objects included, when
@@ -77,6 +83,12 @@ so `python pc/tools/package.py` (which prints the SHA-256 and writes the
 release after v0.3.1: the v0.3.1 and v0.3.0 archives below were built before
 those flags, so their hashes are the published values and cannot be rebuilt.
 
+- v0.3.2 — `ProjectMysteryMachine 0.3.2 x86.zip`, 3,741,337 bytes, SHA-256
+  `531711ee94f1f23630a30d80c56650d931703f5febecf2613dcedf8b7f6797d6`; built by
+  the tag workflow, and the same value is attached to the release as
+  `ProjectMysteryMachine 0.3.2 x86.zip.sha256`. Check it with
+  `Get-FileHash '.\ProjectMysteryMachine 0.3.2 x86.zip' -Algorithm SHA256`
+  (Windows) or `sha256sum 'ProjectMysteryMachine 0.3.2 x86.zip'`.
 - v0.3.1 — `ProjectMysteryMachine.zip`, 3,740,752 bytes, SHA-256
   `4a41e9332c5906d0300f15bab03b343f365df5f930e5043f8ba9b21ce29d2c4e`; built by
   the tag workflow, and the same value is attached to the release as
@@ -184,9 +196,9 @@ Licence
 
 What is licensed, and what is not:
 
-- **Project code and tooling**: the port and build tooling in `pc/`, `n3ds/`
-  and `tools/`, plus the decompilation template itself, are released under
-  **CC0 1.0**, see [`LICENSE`](LICENSE).
+- **Project code and tooling**: the port and build tooling in `pc/`,
+  `deprecated/n3ds/` and `tools/`, plus the decompilation template itself, are
+  released under **CC0 1.0**, see [`LICENSE`](LICENSE).
 - **Decompiled game code** (`src/`, `include/`, `config/`): not ours to license.
   It is derived from the retail game, remains the copyright of its owners, and
   is included only so the matching binary can be built and studied. It is not

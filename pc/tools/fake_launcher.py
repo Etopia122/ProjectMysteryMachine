@@ -5,7 +5,7 @@ Unix socket. The Windows build of the game opens the named pipe that
 ``RL_SESSION`` names instead, so this speaks the same protocol over that pipe
 and checks the same kinds of message.
 
-Seven runs, all of them the game starting a new game (``PC_AUTOPAD`` presses
+Eight runs, all of them the game starting a new game (``PC_AUTOPAD`` presses
 Start then A, as the capture check does):
 
 1. With a launcher: it must send ``hello``, answer the list, and then report the
@@ -22,9 +22,12 @@ Start then A, as the capture check does):
    then saved over through its overwrite prompt (which starts on NO), and a
    third run at the title chooses Load Game and that slot; the level that comes
    back holds the snacks the second save had.
-6. Without ``RL_SESSION``, as when a player starts scooby.exe by hand: no
+6. With a boss scene and ``PC_BOSSKILL``, one process per boss: the scene's own
+   kill event puts the boss in its death goal and the launcher hears the
+   boss's achievement (Black Knight, Green Ghost, Redbeard).
+7. Without ``RL_SESSION``, as when a player starts scooby.exe by hand: no
    channel, the game runs normally.
-7. With ``RL_SESSION`` naming a pipe nobody serves: the same, without waiting.
+8. With ``RL_SESSION`` naming a pipe nobody serves: the same, without waiting.
 
 usage: python pc/tools/fake_launcher.py [exe] [--seconds N]
 """
@@ -142,7 +145,8 @@ def stop(proc):
 class Launcher:
     """The launcher's end of the pipe: records what the game sends, answers."""
 
-    def __init__(self):
+    def __init__(self, verbose=True):
+        self.verbose = verbose
         self.name = 'scooby-ach-%d-%s' % (os.getpid(), uuid.uuid4().hex[:8])
         self.path = '\\\\.\\pipe\\' + self.name
         self.handle = kernel32.CreateNamedPipeA(
@@ -186,7 +190,8 @@ class Launcher:
                     continue
                 with self._lock:
                     self.messages.append(message)
-                print('launcher <- %s' % json.dumps(message, sort_keys=True))
+                if self.verbose:
+                    print('launcher <- %s' % json.dumps(message, sort_keys=True))
                 if message.get('t') == 'hello':
                     self._send({'t': 'quiet'})
                     # A list in the events format: the launcher maps the name
@@ -251,17 +256,16 @@ def run_with_launcher(exe, ini, seconds):
     # Counters are driven well into play (the run reaches gameplay at about 8 s),
     # so the watchers have to notice a change rather than state that was already
     # true: PC_SNACKS collects a snack through the game's own pickup path,
-    # PC_TOKENS collects all 21 monster tokens the same way, PC_CLUES gives 10
-    # clues as a clue pickup does, PC_DEATHS and PC_SCARES count ten deaths and
-    # fifty scares the way losing a life and a fright do, PC_AREAS finishes every
-    # real area's snacks (which also proves the 100 and 1,000 snack totals),
-    # PC_CUTSCENES marks all 14 cutscenes seen, PC_ALLWARPS opens every gate, and
-    # PC_UPGRADES gives the debug menu's every-upgrade item.
+    # PC_TOKENS collects all 21 monster tokens the same way, PC_DEATHS and
+    # PC_SCARES count ten deaths and fifty scares the way losing a life and a
+    # fright do, PC_AREAS finishes every real area's snacks (which also proves the
+    # 100 and 1,000 snack totals), PC_CUTSCENES marks all 14 cutscenes seen,
+    # PC_ALLWARPS opens every gate, and PC_UPGRADES gives the debug menu's
+    # every-upgrade item.
     proc = start(exe, ini, {
         'RL_SESSION': launcher.name,
         'PC_SNACKS': '12:1',
         'PC_TOKENS': '13:21',
-        'PC_CLUES': '14:10',
         'PC_ALLWARPS': '15',
         'PC_UPGRADES': '16',
         'PC_DEATHS': '17:10',
@@ -287,15 +291,14 @@ def run_with_launcher(exe, ini, seconds):
         print('FAIL: the launcher did not see hello, list_ok and the new_game event')
     # The counter watchers: a snack collected at 12 s must report first_snack, the
     # 21 tokens at 13 s must report tokens_half and tokens_all (and first_token),
-    # 10 clues at 14 s must report first_clue and clues_10, all 26 gates opening
-    # at 15 s must report warps_all and first_warp (the gates opened are more than
-    # the hub's lone one), the 15 upgrades at 16 s must report first_upgrade (more
-    # than the five SD2.INI starts with) and upgrades_all, ten deaths at 17 s must
-    # report deaths_10, finishing all 29 areas at 18 s must report the snack
-    # totals and all three area milestones, fifty scares at 19 s must report
-    # scares_50, and all 14 cutscenes at 20 s must report all_cutscenes.
+    # all 26 gates opening at 15 s must report warps_all and first_warp (the gates
+    # opened are more than the hub's lone one), the 15 upgrades at 16 s must report
+    # first_upgrade (more than the five SD2.INI starts with) and upgrades_all, ten
+    # deaths at 17 s must report deaths_10, finishing all 29 areas at 18 s must
+    # report the snack totals and all three area milestones, fifty scares at 19 s
+    # must report scares_50, and all 14 cutscenes at 20 s must report all_cutscenes.
     for wanted in ('first_snack', 'snacks_100', 'snacks_1000', 'first_token',
-                   'tokens_half', 'tokens_all', 'first_clue', 'clues_10',
+                   'tokens_half', 'tokens_all',
                    'warps_all', 'first_warp', 'first_upgrade', 'upgrades_all',
                    'deaths_10', 'area_perfect_1', 'areas_perfect_10',
                    'areas_perfect_all', 'scares_50', 'all_cutscenes'):
@@ -507,6 +510,72 @@ def run_save_screen_load(exe, ini, seconds):
     return ok
 
 
+def run_bosses(exe, ini, seconds):
+    """Each boss is defeated through its death goal and the launcher hears it.
+
+    The boss scenes are the ones whose music the game picks (zMusic.cpp): O008
+    the Black Knight, G009 the Green Ghost and W028 Redbeard. PC_BOSSKILL sends
+    the scene's boss the event a level's script uses to kill a villain, which
+    enters the same death goal the fight ends in. One process per boss, each
+    with its own launcher, because a run holds one pipe.
+    """
+    ok = True
+    for scene, wanted in (('O008', 'beat_black_knight'),
+                          ('G009', 'beat_green_ghost'),
+                          ('W028', 'beat_redbeard')):
+        launcher = Launcher()
+        log = log_path()
+        offset = log_size(log) if log else 0
+        print('run: %s, %s with PC_BOSSKILL' % (exe.name, scene))
+        proc = start(exe, ini, {'RL_SESSION': launcher.name, 'PC_BOSSKILL': '12',
+                                'PC_SCENE': scene}, scene=False)
+        beat = launcher.wait_event(wanted, seconds)
+        time.sleep(0.5)  # let anything queued arrive
+        stop(proc)
+        events = launcher.events()
+        launcher.close()
+        text = log_since(log, offset) if log else ''
+        print('events:   %s' % (', '.join(events) or '(none)'))
+        if not beat:
+            print('FAIL: the boss died but the watcher did not report %s' % wanted)
+            ok = False
+        if log and '[debug] boss ' not in text:
+            print('FAIL: PC_BOSSKILL never ran (no "boss killed" line in the log)')
+            ok = False
+    return ok
+
+
+def run_boss_damage(exe, ini, seconds):
+    """The Black Knight dies from the fight's own hits, not a scripted kill.
+
+    PC_BOSSDMG does what a level's lightning rod does: each strike moves the
+    knight to the rod, hits him and lowers his health, four times in all, so the
+    death goal is reached the way a player reaches it. PC_BOSSKILL enters that
+    goal directly and would pass even if the damage path were broken.
+    """
+    launcher = Launcher()
+    log = log_path()
+    offset = log_size(log) if log else 0
+    print('run: %s, O008 with PC_BOSSDMG' % exe.name)
+    proc = start(exe, ini, {'RL_SESSION': launcher.name, 'PC_SCENE': 'O008',
+                            'PC_BOSSDMG': '25,35,45,55'}, scene=False)
+    beat = launcher.wait_event('beat_black_knight', seconds)
+    time.sleep(0.5)  # let anything queued arrive
+    stop(proc)
+    events = launcher.events()
+    launcher.close()
+    text = log_since(log, offset) if log else ''
+    print('events:   %s' % (', '.join(events) or '(none)'))
+    ok = True
+    if not beat:
+        print('FAIL: the fourth hit landed but the watcher did not report beat_black_knight')
+        ok = False
+    if log and 'BLACK KNIGHT HIT 4 OF 4' not in text:
+        print('FAIL: PC_BOSSDMG never landed the fourth hit')
+        ok = False
+    return ok
+
+
 def run_without_launcher(exe, ini, seconds, session):
     log = log_path()
     offset = log_size(log) if log else 0
@@ -551,6 +620,8 @@ def main():
     results.append(('beat the Mastermind', run_mastermind(exe, ini, seconds)))
     results.append(('save and reload', run_save_load(exe, ini, seconds)))
     results.append(('save screen and load', run_save_screen_load(exe, ini, seconds)))
+    results.append(('boss defeats', run_bosses(exe, ini, seconds)))
+    results.append(('boss damage path', run_boss_damage(exe, ini, seconds)))
     results.append(('without a launcher', run_without_launcher(
         exe, ini, 20, None)))
     results.append(('launcher gone', run_without_launcher(

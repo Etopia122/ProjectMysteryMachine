@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-# Puts together the PC release folder build/dist/ProjectMysteryMachine
-# (and ProjectMysteryMachine.zip):
-# the launcher, the game, SDL2.dll + libwinpthread-1.dll, recomplauncher.json, a
-# read-me and the third-party licences.
+# Puts together the PC release folder and archive, both named
+# "ProjectMysteryMachine <version> <arch>" (e.g. ProjectMysteryMachine 0.3.1
+# x86.zip): the launcher, the game, SDL2.dll + libwinpthread-1.dll,
+# recomplauncher.json, a read-me and the third-party licences.
+# The version comes from pc/launcher/launcher.rc and the architecture from the
+# program itself, so a 32-bit and a 64-bit build name themselves correctly.
 # No game data: players extract their own disc with the launcher.
 # usage: python pc/tools/package.py   (after sh pc/tools/build.sh)
 #
@@ -11,26 +13,61 @@
 # release cannot be re-cut once it is out. The check needs the extracted disc;
 # without one (CI, a machine with no dump) pass --no-captures, which is the only
 # way past it.
+# The achievement list is checked too (pc/tools/achievements_emulator.py
+# --check): the events the code fires have to match the rows in
+# pc/docs/achievements.json, or a row could never unlock. That check needs no
+# disc, so --no-captures does not skip it.
 import argparse, hashlib, os, re, shutil, struct, subprocess, sys, zipfile
 from pathlib import Path
 
+import check_paths  # beside this script: the build-path guard (pc/tools/check_paths.py)
+
 BUILD = Path(os.environ.get('PC_BUILD_DIR', 'build/pc'))
-OUT = Path('build/dist/ProjectMysteryMachine')
-FFMPEG_ROOT = Path('build/ffmpeg')
 FORBIDDEN = {'.iso', '.gcm', '.rvz', '.wia', '.ciso', '.gcz', '.dol', '.rel', '.hip', '.bik', '.aw', '.txd'}
+# PE COFF machine -> the architecture name in the archive.
+MACHINES = {0x014c: 'x86', 0x8664: 'x64'}
+MSYS_PREFIX = {'x86': 'mingw32', 'x64': 'mingw64'}
+
+
+def pe_machine(path):
+    data = Path(path).read_bytes()
+    if data[:2] == b'MZ':
+        pe = struct.unpack_from('<I', data, 0x3C)[0]
+        if data[pe:pe + 4] == b'PE\0\0':
+            return struct.unpack_from('<H', data, pe + 4)[0]
+    raise SystemExit('%s is not a Windows program' % path)
+
+
+def launcher_version():
+    rc = (Path(__file__).resolve().parents[1] / 'launcher' / 'launcher.rc').read_text(
+        encoding='utf-8', errors='replace').replace('\r', '')
+    m = re.search(r'^FILEVERSION\s+(\d+),(\d+),(\d+)', rc, re.M)
+    if not m:
+        raise SystemExit('pc/launcher/launcher.rc: FILEVERSION not found')
+    return '.'.join(m.groups())
+
+
+for exe in ('scooby.exe', 'scooby_launcher.exe'):
+    if not (BUILD / exe).exists():
+        raise SystemExit('%s is missing: build it first (sh pc/tools/build.sh)' % (BUILD / exe))
+ARCH = MACHINES.get(pe_machine(BUILD / 'scooby.exe'))
+if not ARCH:
+    raise SystemExit('%s: not an x86 or x64 program' % (BUILD / 'scooby.exe'))
+VERSION = launcher_version()
+NAME = 'ProjectMysteryMachine %s %s' % (VERSION, ARCH)
+OUT = Path('build/dist') / NAME
 
 
 def find_tool(name):
     exe = name + ('.exe' if os.name == 'nt' else '')
-    for prefix in (os.environ.get('MINGW_PREFIX'), 'C:/msys64/mingw32'):
-        if prefix:
-            candidate = Path(prefix) / 'bin' / exe
-            if candidate.exists():
-                return candidate
+    # The program's own architecture decides which toolchain may touch it.
+    candidate = Path('C:/msys64') / MSYS_PREFIX[ARCH] / 'bin' / exe
+    if candidate.exists():
+        return candidate
     found = shutil.which(exe) or shutil.which(name)
     if found:
         return Path(found)
-    raise SystemExit('%s not found: run this from an MSYS2 mingw32 shell (or put its bin on PATH)' % name)
+    raise SystemExit('%s not found: run this from an MSYS2 %s shell (or put its bin on PATH)' % (name, MSYS_PREFIX[ARCH]))
 
 
 STRIP = find_tool('strip')
@@ -45,6 +82,8 @@ This is a native Windows version of the GameCube game, built from the
 decompiled game code. It contains no game data: you need your own copy of the
 game on GameCube (the USA release, disc ID GIHE78) as a disc image (.iso or
 .gcm) dumped from your disc.
+
+This archive is the {BUILD} build.
 
 Fan project
 -----------
@@ -153,26 +192,35 @@ def imports(path):
     return re.findall(r'DLL Name: (\S+)', out)
 
 
-def sdl_license():
-    for candidate in (BIN.parent / 'share' / 'licenses' / 'SDL2' / 'LICENSE.txt',
-                      Path('C:/msys64/mingw32/share/licenses/SDL2/LICENSE.txt')):
-        if candidate.exists():
-            return candidate
-    raise SystemExit('SDL2 licence not found; install mingw-w64-i686-SDL2')
-
-
-def winpthread_license():
-    for candidate in (BIN.parent / 'share' / 'licenses' / 'winpthreads' / 'COPYING',
-                      Path('C:/msys64/mingw32/share/licenses/winpthreads/COPYING')):
+def msys_file(*parts):
+    """A licence text from the toolchain this build used, else from the default
+    install of that architecture."""
+    for base in (BIN.parent, Path('C:/msys64') / MSYS_PREFIX[ARCH]):
+        candidate = base.joinpath(*parts)
         if candidate.exists():
             return candidate
     return None
 
 
+def sdl_license():
+    found = msys_file('share', 'licenses', 'SDL2', 'LICENSE.txt')
+    if not found:
+        raise SystemExit('SDL2 licence not found; install the %s SDL2 package' % MSYS_PREFIX[ARCH])
+    return found
+
+
+def winpthread_license():
+    return msys_file('share', 'licenses', 'winpthreads', 'COPYING')
+
+
 def ffmpeg_source():
-    for candidate in sorted(FFMPEG_ROOT.glob('ffmpeg-*')):
-        if (candidate / 'COPYING.LGPLv2.1').exists() and (candidate / 'LICENSE.md').exists():
-            return candidate
+    # Only the licence texts come from here, and they are the same release in
+    # either tree; prefer the one this architecture was built against.
+    roots = [Path('build/ffmpeg-x64'), Path('build/ffmpeg')] if ARCH == 'x64' else [Path('build/ffmpeg')]
+    for root in roots:
+        for candidate in sorted(root.glob('ffmpeg-*')):
+            if (candidate / 'COPYING.LGPLv2.1').exists() and (candidate / 'LICENSE.md').exists():
+                return candidate
     raise SystemExit('minimal FFmpeg source not found: run sh pc/tools/build_ffmpeg.sh first')
 
 
@@ -180,6 +228,13 @@ parser = argparse.ArgumentParser(description='Package the PC release archive.')
 parser.add_argument('--no-captures', action='store_true',
                     help='skip the capture check (no disc data, e.g. CI)')
 args = parser.parse_args()
+# The list and the code must name the same events, or a renamed event ships as a
+# row that never unlocks. No disc or GPU needed, so this runs on every package.
+print('achievement check: pc/tools/achievements_emulator.py --check', flush=True)
+achievements = subprocess.run(
+    [sys.executable, str(Path(__file__).with_name('achievements_emulator.py')), '--check'])
+if achievements.returncode != 0:
+    raise SystemExit('the achievement list and the code disagree: fix the names in pc/docs/achievements.json')
 if not args.no_captures:
     data = Path(os.environ.get('SCOOBY_DATA') or Path(__file__).resolve().parents[2] / 'game' / 'files')
     if not data.is_dir():
@@ -195,8 +250,6 @@ if OUT.exists():
     shutil.rmtree(OUT)
 (OUT / 'licences').mkdir(parents=True)
 for exe in ('scooby.exe', 'scooby_launcher.exe'):
-    if not (BUILD / exe).exists():
-        raise SystemExit('%s is missing: build it first (sh pc/tools/build.sh)' % (BUILD / exe))
     strip_copy(BUILD / exe, OUT / exe)
 # The MinGW DLLs the programs import (SDL2.dll, plus the launcher's
 # libwinpthread-1.dll). Everything else is static.
@@ -207,7 +260,8 @@ while todo:
             dlls.add(name.lower())
             shutil.copy2(BIN / name, OUT / name)
             todo.append(BIN / name)
-(OUT / 'README.txt').write_text(README.replace('\n', '\r\n'), encoding='utf-8', newline='')
+readme = README.replace('{BUILD}', '%s (%s-bit)' % (ARCH, 32 if ARCH == 'x86' else 64))
+(OUT / 'README.txt').write_text(readme.replace('\n', '\r\n'), encoding='utf-8', newline='')
 shutil.copy2(sdl_license(), OUT / 'licences' / 'SDL2.txt')
 wp = winpthread_license()
 if wp and (OUT / 'libwinpthread-1.dll').exists():
@@ -237,6 +291,14 @@ if bad:
     raise SystemExit('game data leaked into the release: ' + ', '.join(str(p) for p in bad))
 if not (OUT / 'scooby_launcher.exe').exists():
     raise SystemExit('the launcher is missing from the release')
+# The same guard the release workflow runs: a package must not name the machine
+# that built it (pc/tools/check_paths.py explains why a rebuild cannot show it).
+for exe in ('scooby.exe', 'scooby_launcher.exe'):
+    found = check_paths.leaks(OUT / exe)
+    if found:
+        raise SystemExit('%s names the machine it was built on (%s): fix the path maps in '
+                         'pc/CMakeLists.txt / pc/tools/build_ffmpeg.sh and rebuild'
+                         % (exe, ', '.join(found)))
 
 # Reproducible archive: a fixed timestamp, mode and order for every entry, so
 # two builds of the same source produce the same bytes (and so the same
@@ -244,12 +306,12 @@ if not (OUT / 'scooby_launcher.exe').exists():
 # mtime, and no two builds agree. The programs themselves are kept free of
 # build timestamps by the link flags in pc/CMakeLists.txt.
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
-archive = OUT.parent / 'ProjectMysteryMachine.zip'
+archive = OUT.parent / (NAME + '.zip')
 if archive.exists():
     archive.unlink()
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f in sorted(p for p in OUT.rglob('*') if p.is_file()):
-        name = str(Path('ProjectMysteryMachine') / f.relative_to(OUT)).replace(os.sep, '/')
+        name = '%s/%s' % (NAME, f.relative_to(OUT).as_posix())
         info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
         info.compress_type = zipfile.ZIP_DEFLATED
         info.create_system = 3  # Unix, so the archive does not depend on the host

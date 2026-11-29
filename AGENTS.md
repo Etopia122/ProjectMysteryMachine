@@ -5,10 +5,11 @@
 The PC release is built by `.github/workflows/pc-release.yml`: pushing a `v*`
 tag builds the port with the MSYS2 mingw32 toolchain, packages it with
 `python pc/tools/package.py --no-captures`, verifies the archive and opens a
-**draft** release with `ProjectMysteryMachine.zip` and
-`ProjectMysteryMachine.zip.sha256`. Nothing is public until the draft is
-reviewed and published by hand. `workflow_dispatch` runs the build and
-verification without creating a release.
+**draft** release with `ProjectMysteryMachine <version> <arch>.zip` (for
+example `ProjectMysteryMachine 0.3.1 x86.zip`) and the matching `.sha256`.
+Nothing is public until the draft is reviewed and published by hand.
+`workflow_dispatch` runs the build and verification without creating a
+release.
 
 Every release needs:
 
@@ -28,6 +29,11 @@ Every release needs:
    old absolute paths stay in `scooby.exe` and the hash will not match. A
    `workflow_dispatch` run builds it twice (`build/pc-repro`) and fails if the two
    archives differ.
+
+`x86` is the released architecture. The 64-bit port is work in progress and is
+not published: build it with `PC_ARCH=x64 sh pc/tools/build.sh` (64-bit FFmpeg:
+`PC_ARCH=x64 sh pc/tools/build_ffmpeg.sh`), and package.py names whatever it
+builds `ProjectMysteryMachine <version> x64.zip`.
 
 The capture check (`pc/tools/captures.py`) needs the extracted disc and a GPU,
 so CI always passes `--no-captures`: run the visual check locally before

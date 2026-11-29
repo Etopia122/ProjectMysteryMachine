@@ -30,6 +30,7 @@ extern "C" int pc_dbg_defeat_mastermind(unsigned int unused);
 extern "C" int pc_dbg_clear_areas(unsigned int count);
 extern "C" int pc_dbg_unlock_cutscenes(unsigned int count);
 extern "C" int pc_dbg_save_and_load(unsigned int unused);
+extern "C" int pc_dbg_kill_boss();
 
 // A PC_* switch that gives progress once play starts, read as <seconds>:<n>. The
 // call returns 0 until a level is running, so it is retried each frame.
@@ -57,7 +58,7 @@ extern "C" void pc_debug_hooks_frame()
         // PC_ENTINFO) are not in the list.
         static const char* cheats[] = { "PC_SCENE",    "PC_WARP",     "PC_PORTAL",  "PC_TELEPORT", "PC_FORCESAVE",
                                         "PC_ALLWARPS", "PC_UPGRADES", "PC_WARPSEEN", "PC_EVENT",    "PC_BOSSDMG",
-                                        "PC_HURT",     "PC_MENU",     "PC_SNACKS",   "PC_TOKENS",
+                                        "PC_BOSSKILL", "PC_HURT",     "PC_MENU",     "PC_SNACKS",   "PC_TOKENS",
                                         "PC_AREAS",    "PC_CLUES",    "PC_DEATHS",   "PC_SCARES",
                                         "PC_CUTSCENES", "PC_SAVELOAD", "PC_MASTERMIND" };
         for (int i = 0; i < (int)(sizeof(cheats) / sizeof(cheats[0])); i++)
@@ -199,6 +200,19 @@ extern "C" void pc_debug_hooks_frame()
                 gives[i].when = NULL;
                 pc_log("[debug] %u %s", n, gives[i].what);
             }
+        }
+    }
+    // Debug: PC_BOSSKILL=<seconds> kills the boss in the scene through the death
+    // event a level's script uses (the per-boss achievements' harness). Like the
+    // give switches, it waits until the scene it acts on is running.
+    static const char* bossKill = getenv("PC_BOSSKILL");
+    if (bossKill && pc_ticks_ms() >= (unsigned int)(atof(bossKill) * 1000))
+    {
+        int subtype = pc_dbg_kill_boss();
+        if (subtype)
+        {
+            bossKill = NULL;
+            pc_log("[debug] boss %d killed", subtype);
         }
     }
     // Debug: PC_WARPSEEN=<seconds> counts as walking by a warp gate (no gate opens).

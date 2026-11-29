@@ -1,4 +1,8 @@
-# Scooby-Doo! Night of 100 Frights — New 3DS port (experimental)
+# Scooby-Doo! Night of 100 Frights — New 3DS port (deprecated)
+
+> **Deprecated.** This port is no longer built or released. It is kept here for
+> reference: the `3DS build` workflow has been removed, and the scripts below
+> still assume the old top-level `n3ds/` path.
 
 A port of the PC port (`pc/`) to the New Nintendo 3DS / New 2DS XL only: it
 relies on the 804 MHz CPU mode, the larger memory budget, the C-stick and ZL/ZR.

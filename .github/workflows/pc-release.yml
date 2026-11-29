@@ -1,7 +1,8 @@
 name: PC build
 
 # A `v*` tag builds the PC port, verifies the archive and opens a **draft**
-# release carrying ProjectMysteryMachine.zip and its .sha256. Nothing is public
+# release carrying "ProjectMysteryMachine <version> <arch>.zip" (e.g.
+# "ProjectMysteryMachine 0.3.1 x86.zip") and its .sha256. Nothing is public
 # until the draft is reviewed and published by hand. `workflow_dispatch` runs
 # the same build and verification without creating a release (a dry run).
 #
@@ -127,8 +128,17 @@ jobs:
       - name: Package release (no game assets)
         run: python pc/tools/package.py --no-captures
 
+      # The build-twice check below cannot see a broken -ffile-prefix-map: both
+      # builds run in the same checkout, so both leak the same path and hash the
+      # same. This looks for the paths of this machine in the packaged programs
+      # instead -- the checkout and the MSYS2 install -- and fails the run.
+      - name: Guard against build paths in the programs
+        run: |
+          set -e
+          python pc/tools/check_paths.py build/dist/*/scooby.exe build/dist/*/scooby_launcher.exe
+
       - name: Verify launcher and asset-free archive
-        run: python pc/tools/verify_release.py build/dist/ProjectMysteryMachine.zip
+        run: python pc/tools/verify_release.py build/dist/*.zip
 
       # The tag path stays short, so this second build runs on demand: it checks
       # the claim the release makes, in the environment that makes the archive.
@@ -136,12 +146,13 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -e
-          first=$(cut -d' ' -f1 build/dist/ProjectMysteryMachine.zip.sha256)
-          cp build/dist/ProjectMysteryMachine.zip build/dist/repro-first.zip
+          archive=$(ls build/dist/*.zip)
+          first=$(cut -d' ' -f1 "$archive.sha256")
+          cp "$archive" build/repro-first.zip
           export PC_BUILD_DIR=build/pc-repro
           sh pc/tools/build.sh
           python pc/tools/package.py --no-captures
-          second=$(cut -d' ' -f1 build/dist/ProjectMysteryMachine.zip.sha256)
+          second=$(cut -d' ' -f1 "$archive.sha256")
           echo "first build:  $first"
           echo "second build: $second"
           if [ "$first" != "$second" ]; then
@@ -155,8 +166,8 @@ jobs:
         with:
           name: ProjectMysteryMachine
           path: |
-            build/dist/ProjectMysteryMachine.zip
-            build/dist/ProjectMysteryMachine.zip.sha256
+            build/dist/*.zip
+            build/dist/*.sha256
           if-no-files-found: error
 
   release:
@@ -192,8 +203,8 @@ jobs:
             echo "::error::${notes} is missing: every release needs its notes checked in before the tag is pushed"
             exit 1
           fi
-          python3 pc/tools/release_body.py "$notes" \
-            ProjectMysteryMachine.zip release-body.md
+          archive=$(ls *.zip)
+          python3 pc/tools/release_body.py "$notes" "$archive" release-body.md
 
       - name: Create the draft release
         env:
@@ -201,10 +212,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          archive=$(ls *.zip)
           gh release create "$TAG" --draft --verify-tag \
             --title "Project: Mystery Machine $TAG" \
             --notes-file release-body.md \
-            ProjectMysteryMachine.zip \
-            ProjectMysteryMachine.zip.sha256
+            "$archive" "$archive.sha256"
           echo "Draft $TAG is ready: check its notes and assets, then publish it." \
             >> "$GITHUB_STEP_SUMMARY"

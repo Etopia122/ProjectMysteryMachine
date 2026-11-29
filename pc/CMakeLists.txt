@@ -19,11 +19,24 @@ set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # build_ffmpeg.sh applies the same maps to FFmpeg's static libraries.
 get_filename_component(PC_TOOLCHAIN_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
 get_filename_component(PC_TOOLCHAIN_PREFIX "${PC_TOOLCHAIN_BIN}" DIRECTORY)
-add_compile_options(-ffile-prefix-map=${ROOT}=. -ffile-prefix-map=${PC_TOOLCHAIN_PREFIX}=/mingw32)
+add_compile_options(-ffile-prefix-map=${ROOT}=. -ffile-prefix-map=${PC_TOOLCHAIN_PREFIX}=/toolchain)
 set(PC_REPRODUCIBLE_LINK -Wl,--no-insert-timestamp)
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
-    message(FATAL_ERROR "Build with a 32-bit compiler (MSYS2 mingw32): game data assumes 4-byte pointers.")
+# 32-bit is the release build: the decompiled game and its asset layouts assume
+# 4-byte pointers. The 64-bit port is in progress, so a 64-bit configure is
+# refused unless it is asked for by name (PC_ARCH=x64 in pc/tools/build.sh).
+option(PC_EXPERIMENTAL_64BIT "Allow a 64-bit build (work in progress, not released)" OFF)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    if(NOT PC_EXPERIMENTAL_64BIT)
+        message(FATAL_ERROR "Build with a 32-bit compiler (MSYS2 mingw32): game data assumes 4-byte pointers. For the 64-bit work in progress configure with -DPC_EXPERIMENTAL_64BIT=ON.")
+    endif()
+    message(WARNING "64-bit build: experimental; asset layouts still assume 4-byte pointers, so this is not a release build.")
+endif()
+# --large-address-aware is a 32-bit linker flag; a 64-bit program has that
+# address space already and refuses the flag.
+set(PC_LARGE_ADDRESS "")
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(PC_LARGE_ADDRESS -Wl,--large-address-aware)
 endif()
 
 file(GLOB GAME_SOURCES
@@ -66,9 +79,18 @@ find_package(SDL2 REQUIRED CONFIG)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/rl-achievements
     ${CMAKE_BINARY_DIR}/rl-achievements)
 
+# The stub file is generated per build (pc/tools/genstubs.py writes it into the
+# build directory), so a 32-bit and a 64-bit build keep their own stubs; the
+# checked-in pc/src/stubs_gen.S is only the bootstrap for the first configure.
+if(EXISTS "${CMAKE_CURRENT_BINARY_DIR}/stubs_gen.S")
+    set(PC_STUBS "${CMAKE_CURRENT_BINARY_DIR}/stubs_gen.S")
+else()
+    set(PC_STUBS "${CMAKE_CURRENT_SOURCE_DIR}/src/stubs_gen.S")
+endif()
 file(GLOB PC_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/*.S
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rw/*.cpp)
+list(APPEND PC_SOURCES ${PC_STUBS})
 # The PC platform sources build once and link into two executables:
 #   scooby.exe        release: Windows GUI subsystem, so no console window.
 #   scooby_debug.exe  testing: console subsystem, so pc_log and the stub
@@ -86,7 +108,14 @@ set(PC_EXE_NAME "scooby" CACHE STRING "Output name of the executable")
 set_target_properties(scooby PROPERTIES OUTPUT_NAME ${PC_EXE_NAME})
 # FFmpeg: the minimal static Bink-only build from pc/tools/build_ffmpeg.sh if
 # present (no FFmpeg DLLs), else MSYS2's full shared FFmpeg.
-set(PC_FFMPEG_DIR "${ROOT}/build/ffmpeg/install" CACHE PATH "Minimal static FFmpeg install prefix")
+# One FFmpeg tree per architecture (pc/tools/build_ffmpeg.sh PC_ARCH=x64 writes
+# build/ffmpeg-x64), so the two toolchains never link each other's objects.
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(PC_FFMPEG_DEFAULT "${ROOT}/build/ffmpeg-x64/install")
+else()
+    set(PC_FFMPEG_DEFAULT "${ROOT}/build/ffmpeg/install")
+endif()
+set(PC_FFMPEG_DIR "${PC_FFMPEG_DEFAULT}" CACHE PATH "Minimal static FFmpeg install prefix")
 if(EXISTS "${PC_FFMPEG_DIR}/lib/libavcodec.a")
     message(STATUS "FFmpeg: static from ${PC_FFMPEG_DIR}")
     set(PC_FFMPEG_INCLUDE "${PC_FFMPEG_DIR}/include")
@@ -104,7 +133,7 @@ target_include_directories(scooby_pc PRIVATE ${PC_FFMPEG_INCLUDE})
 # creates a console for the game.
 target_link_options(scooby PRIVATE -mwindows ${PC_REPRODUCIBLE_LINK})
 target_link_libraries(scooby PRIVATE scoobygame SDL2::SDL2 opengl32 rl_achievements
-    ${PC_FFMPEG_LIBS} -Wl,--large-address-aware)
+    ${PC_FFMPEG_LIBS} ${PC_LARGE_ADDRESS})
 # Link the GCC runtime statically. scooby.exe then needs only SDL2.dll; the
 # launcher's C++ runtime still imports libwinpthread-1.dll, which package.py
 # copies into the release next to SDL2.dll.
@@ -118,7 +147,7 @@ target_link_options(scooby PRIVATE -static-libgcc -static-libstdc++
 add_executable(scooby_debug $<TARGET_OBJECTS:scooby_pc>)
 set_target_properties(scooby_debug PROPERTIES OUTPUT_NAME "${PC_EXE_NAME}_debug")
 target_link_libraries(scooby_debug PRIVATE scoobygame SDL2::SDL2 opengl32 rl_achievements
-    ${PC_FFMPEG_LIBS} -Wl,--large-address-aware)
+    ${PC_FFMPEG_LIBS} ${PC_LARGE_ADDRESS})
 target_link_options(scooby_debug PRIVATE -static-libgcc -static-libstdc++
     -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic
     ${PC_REPRODUCIBLE_LINK})

@@ -35,10 +35,13 @@ __attribute__((no_instrument_function)) void __cyg_profile_func_enter(void* fn, 
     if (!known && nseen < 512)
     {
         seen[nseen++] = site;
-        // Addresses relative to the default image base, for addr2line.
-        unsigned int base = (unsigned int)GetModuleHandleA(NULL);
-        fprintf(stderr, "[fpcheck] x87 stack not empty (tag %04x) calling 0x%08x from 0x%08x\n",
-                env.tag & 0xffff, (unsigned int)fn - base + 0x400000, (unsigned int)site - base + 0x400000);
+        // Addresses relative to the default image base, for addr2line; the base
+        // differs between the 32-bit and 64-bit builds.
+        uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+        uintptr_t imageBase = sizeof(void*) == 8 ? 0x140000000ull : 0x400000ull;
+        fprintf(stderr, "[fpcheck] x87 stack not empty (tag %04x) calling 0x%llx from 0x%llx\n",
+                env.tag & 0xffff, (unsigned long long)((uintptr_t)fn - base + imageBase),
+                (unsigned long long)((uintptr_t)site - base + imageBase));
     }
     env.tag = 0xffff;
     env.status &= ~0x3800u; // TOP = 0

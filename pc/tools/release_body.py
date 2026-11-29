@@ -45,7 +45,7 @@ body += (
     '`%s` is %s bytes with SHA-256\n'
     '`%s`. Compare\nyour download before running it:\n\n'
     '```powershell\n'
-    'Get-FileHash .\\%s -Algorithm SHA256\n'
+    "Get-FileHash '.\\%s' -Algorithm SHA256\n"
     '```\n\n'
     'The same value is attached to this release as\n'
     '`%s.sha256`.\n'
