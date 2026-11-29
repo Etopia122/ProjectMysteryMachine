@@ -1,8 +1,8 @@
 name: PC build
 
 # A `v*` tag builds the PC port, verifies the archive and opens a **draft**
-# release carrying "ProjectMysteryMachine <version> <arch>.zip" (e.g.
-# "ProjectMysteryMachine 0.3.1 x86.zip") and its .sha256. Nothing is public
+# release carrying "ProjectMysteryMachine-Windows <version>.zip" (e.g.
+# "ProjectMysteryMachine-Windows 0.3.2.zip") and its .sha256. Nothing is public
 # until the draft is reviewed and published by hand. `workflow_dispatch` runs
 # the same build and verification without creating a release (a dry run).
 #
