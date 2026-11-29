@@ -50,14 +50,12 @@ villains' own death goal (`ZVIL_GOAL_DIE`), which is where both the fight and a
 level's scripted kill end. The Mastermind keeps its `zVar` flag and fires from
 the watcher, so it is not repeated there.
 
-Still to do before the list goes out:
-
-- The id `rl_ach_set_info` sends (`projectmysterymachine`, version `0.3.1`)
-  must match the RecompLauncher catalog entry and the list's `game` once the
-  game is listed; the launcher only notes a hello until then. The version has to
-  move too: the list's `versions` starts at `0.3.2`, so the build that carries
-  these events must report `0.3.2` or later (`rl_ach_set_info` and `launcher.rc`
-  together), or the list is never sent to it.
+The id `rl_ach_set_info` sends (`projectmysterymachine`, version `0.3.2`)
+must match the RecompLauncher catalog entry and the list's `game` once the
+game is listed; the launcher only notes a hello until then. The list's
+`versions` starts at `0.3.2`, so the build that carries these events reports
+`0.3.2` (`rl_ach_set_info` and `launcher.rc` together): the first version the
+list is sent to.
 
 ## Playing with a local stand-in
 

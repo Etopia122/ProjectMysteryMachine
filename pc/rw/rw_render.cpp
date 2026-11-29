@@ -1641,12 +1641,14 @@ static RwIm2DVertex* im2d_widen(RwIm2DVertex* v, int n)
     {
         return v;
     }
-    float mn = v[0].x, mx = v[0].x;
+    float mn = v[0].x, mx = v[0].x, my = v[0].y, My = v[0].y;
     int alpha = 0;
     for (int i = 0; i < n; i++)
     {
         mn = v[i].x < mn ? v[i].x : mn;
         mx = v[i].x > mx ? v[i].x : mx;
+        my = v[i].y < my ? v[i].y : my;
+        My = v[i].y > My ? v[i].y : My;
         alpha += v[i].emissiveColor.alpha;
     }
     if (mn > 0.5f || mx < FB_W - 0.5f)
@@ -1654,7 +1656,15 @@ static RwIm2DVertex* im2d_widen(RwIm2DVertex* v, int n)
         return v;
     }
     float extra = 0.5f * (k - 1.0f) * FB_W;
-    if (s_rs.raster)
+    // Only full-game-area washes widen: the pause menu uses a 16x16 sprite
+    // over exactly 640x480. Small sprites elsewhere, screen copies that cover
+    // only part of the view, and artwork stay 4:3 on a wide screen.
+    bool game_area_quad = mn >= -0.5f && mn <= 0.5f && mx >= FB_W - 0.5f && mx <= FB_W + 0.5f &&
+                          my >= -0.5f && my <= 0.5f && My >= FB_H - 0.5f && My <= FB_H + 0.5f;
+    bool wash = game_area_quad && s_rs.raster &&
+                (s_rs.raster->cType == rwRASTERTYPECAMERATEXTURE ||
+                 (s_rs.raster->width < FB_W / 4 && s_rs.raster->height < FB_H / 4));
+    if (s_rs.raster && !wash)
     {
         RwRGBA black = { 0, 0, 0, (RwUInt8)(alpha / n) };
         const float bars[24] = { -extra, 0, 0, 0, 0, (float)FB_H, -extra, 0, 0, (float)FB_H, -extra, (float)FB_H,
