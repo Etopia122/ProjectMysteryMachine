@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Puts together the PC release folder and archive, both named
-# "ProjectMysteryMachine-Windows <version>" (e.g.
-# ProjectMysteryMachine-Windows 0.3.2.zip; an x64 build keeps its architecture
-# in the name, as it is not the release yet): the launcher, the game, SDL2.dll
-# + libwinpthread-1.dll,
+# "ProjectMysteryMachine" (ProjectMysteryMachine.zip); an x64 build keeps
+# its architecture in the name as it is not the release yet. The version
+# lives in the tag, not the file, until the 64-bit port ships: the launcher,
+# the game, SDL2.dll + libwinpthread-1.dll,
 # recomplauncher.json, a read-me and the third-party licences.
 # The version comes from pc/launcher/launcher.rc and the architecture from the
 # program itself, so a 32-bit and a 64-bit build name themselves correctly.
@@ -56,11 +56,12 @@ ARCH = MACHINES.get(pe_machine(BUILD / 'scooby.exe'))
 if not ARCH:
     raise SystemExit('%s: not an x86 or x64 program' % (BUILD / 'scooby.exe'))
 VERSION = launcher_version()
-# The 32-bit build is the release, so its name leaves the architecture out until
-# the 64-bit one ships beside it; x64 keeps it so the two cannot collide.
-NAME = 'ProjectMysteryMachine-Windows %s' % VERSION
+# The 32-bit build is the release, so it takes the plain name that every release
+# ships under until the 64-bit one arrives; x64 keeps its architecture in the
+# name so the two cannot collide. The version lives in the tag and release title.
+NAME = 'ProjectMysteryMachine'
 if ARCH != 'x86':
-    NAME += ' ' + ARCH
+    NAME += ' x64'
 OUT = Path('build/dist') / NAME
 
 
@@ -328,7 +329,7 @@ with open(archive, 'rb') as f:
     for chunk in iter(lambda: f.read(1 << 20), b''):
         digest.update(chunk)
 size = sum(f.stat().st_size for f in OUT.rglob('*') if f.is_file())
-print('%s: %d files, %.1f MB (%s, %.1f MB); DLLs: %s' % (OUT, sum(1 for f in OUT.rglob('*') if f.is_file()),
+print('%s (v%s): %d files, %.1f MB (%s, %.1f MB); DLLs: %s' % (OUT, VERSION, sum(1 for f in OUT.rglob('*') if f.is_file()),
       size / 1e6, archive, archive.stat().st_size / 1e6, ', '.join(sorted(dlls))))
 checksum = digest.hexdigest()
 checksum_file = archive.parent / (archive.name + '.sha256')
