@@ -31,7 +31,9 @@ Every release needs:
 
 `x86` is the released architecture, and every release is named
 `ProjectMysteryMachine.zip` — version and architecture out of the file name —
-until the 64-bit port ships beside it. The 64-bit port is work in progress and
+until the 64-bit port ships beside it. `pc/tools/verify_release.py` checks the
+name against the architecture packaged inside, so a build that names its
+archive otherwise fails the run. The 64-bit port is work in progress and
 is not published: build it with `PC_ARCH=x64 sh pc/tools/build.sh` (64-bit
 FFmpeg: `PC_ARCH=x64 sh pc/tools/build_ffmpeg.sh`), and package.py names its
 archive `ProjectMysteryMachine x64.zip`.

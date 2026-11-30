@@ -137,7 +137,11 @@ jobs:
           set -e
           python pc/tools/check_paths.py build/dist/*/scooby.exe build/dist/*/scooby_launcher.exe
 
-      - name: Verify launcher and asset-free archive
+      # verify_release.py also derives the shipped file name from the packaged
+      # program's architecture and fails on anything but ProjectMysteryMachine.zip
+      # (x64: "ProjectMysteryMachine x64.zip"), so a release cannot drift back to
+      # a versioned name that the notes and README no longer link to.
+      - name: Verify the archive name, launcher and asset-free contents
         run: python pc/tools/verify_release.py build/dist/*.zip
 
       # The tag path stays short, so this second build runs on demand: it checks
