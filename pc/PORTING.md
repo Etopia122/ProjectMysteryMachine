@@ -32,10 +32,9 @@ native PC program. Game assets are not included: the player supplies their own d
    pc/tools/build.sh` uses `mingw64` and `build/pc-x64`, and CMake refuses a
    64-bit configure unless `PC_EXPERIMENTAL_64BIT=ON` (which build.sh passes).
    Pointer fields in the asset layouts still have to be widened, so the 64-bit
-   program is not a release build yet; the archive carries the version, and the
-   architecture only when it is not the x86 release
-   (`ProjectMysteryMachine-Windows <version>.zip` /
-   `ProjectMysteryMachine-Windows <version> x64.zip`).
+   program is not a release build yet; the x86 archive is
+   `ProjectMysteryMachine.zip`, and the 64-bit one keeps its architecture in the
+   name (`ProjectMysteryMachine x64.zip`) until it ships as a release.
    The first stop is `pc/rw/rwcore.h`'s 22 `RW_ASSERT_LAYOUT` checks (for
    example `RwGlobals.memoryFree` at 0x144, which is 0x248 with 8-byte
    pointers), which pin the RenderWare structs to their 32-bit offsets.
@@ -97,7 +96,7 @@ Graphics, Controls, Launch options) and needs no extra art files; every button, 
 slider is drawn by the launcher itself.
 
 `python pc/tools/package.py` puts the release folder and archive together in
-`build/dist/ProjectMysteryMachine-Windows <version>` (+ `.zip`): both programs
+`build/dist/ProjectMysteryMachine` (+ `.zip`): both programs
 stripped, SDL2.dll,
 libwinpthread-1.dll, a read-me and the SDL2/FFmpeg/winpthread licences; no game
 data, and `recomplauncher.json` beside the programs, which

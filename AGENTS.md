@@ -5,8 +5,7 @@
 The PC release is built by `.github/workflows/pc-release.yml`: pushing a `v*`
 tag builds the port with the MSYS2 mingw32 toolchain, packages it with
 `python pc/tools/package.py --no-captures`, verifies the archive and opens a
-**draft** release with `ProjectMysteryMachine-Windows <version>.zip` (for
-example `ProjectMysteryMachine-Windows 0.3.2.zip`) and the matching `.sha256`.
+**draft** release with `ProjectMysteryMachine.zip` and the matching `.sha256`.
 Nothing is public until the draft is reviewed and published by hand.
 `workflow_dispatch` runs the build and verification without creating a
 release.
@@ -30,12 +29,12 @@ Every release needs:
    `workflow_dispatch` run builds it twice (`build/pc-repro`) and fails if the two
    archives differ.
 
-`x86` is the released architecture, and its archive leaves the architecture out
-of the name (`ProjectMysteryMachine-Windows <version>.zip`) until the 64-bit
-port ships beside it. The 64-bit port is work in progress and is not published:
-build it with `PC_ARCH=x64 sh pc/tools/build.sh` (64-bit FFmpeg:
-`PC_ARCH=x64 sh pc/tools/build_ffmpeg.sh`), and package.py names it
-`ProjectMysteryMachine-Windows <version> x64.zip`.
+`x86` is the released architecture, and every release is named
+`ProjectMysteryMachine.zip` — version and architecture out of the file name —
+until the 64-bit port ships beside it. The 64-bit port is work in progress and
+is not published: build it with `PC_ARCH=x64 sh pc/tools/build.sh` (64-bit
+FFmpeg: `PC_ARCH=x64 sh pc/tools/build_ffmpeg.sh`), and package.py names its
+archive `ProjectMysteryMachine x64.zip`.
 
 The capture check (`pc/tools/captures.py`) needs the extracted disc and a GPU,
 so CI always passes `--no-captures`: run the visual check locally before
