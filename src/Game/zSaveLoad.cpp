@@ -1875,6 +1875,22 @@ unsigned int zSaveLoad_LoadLoop()
         case 8:
             zGameModeSwitch(eGameMode_Title);
             zGameStateSwitch(0);
+#ifdef PC_PORT
+            // Back from the slots, which is the card screen on the GameCube, so
+            // the title is reached without the screen that puts its menu back.
+            // Pressing Start again replays the press-start manager's links
+            // (0x47: VAN_CAM, the start group focused, New Game selected), which
+            // is the menu as it was before Load Game was chosen. Back uses B in
+            // the slots and B is not a title button, so nothing else does this.
+            {
+                xBase* mgr = zSceneFindObject(xStrHash("MNU3 PRESS START BUTTON MGR"));
+                if (mgr != NULL)
+                {
+                    zEntEvent(mgr, 1);
+                    zEntEvent(mgr, 0x47);
+                }
+            }
+#endif
             state = 6;
             break;
         case 9:
