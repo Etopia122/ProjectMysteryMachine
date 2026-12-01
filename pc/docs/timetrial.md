@@ -68,14 +68,22 @@ comparable between trials.
 
 ## Entering it
 
-The way in is a row of the main menu's own, **Time Trial**, directly under Load
-Game. The menu is a scripted scene with five rows and no spare slot, so the mode
-takes the trailer's row once the game is finished: `zPCTimeTrial.cpp` moves it up
-to Options' place (Options moves down one), re-points the rows' up/down links
-around it, gives the trailer's text asset re-worded to "TIME TRIAL", and answers
-its own select event. It is walked, highlighted and chosen exactly like the other
-rows. Before the game is finished (`finishedGame()`) the menu is left as shipped:
-no row, so no way in.
+The way in is a row of the menu's own, **Time Trial**, the last one in the list,
+under Credits. The menu is a scripted scene, and the mode's row is made rather
+than borrowed: `zPCTimeTrial.cpp` copies the Credits row (its font, colours, size
+and highlight), gives it the port's own text asset for its words, its own event
+handler and its own links, and `pc_scene_add_uifont` (`zScene.cpp`) registers it
+with the scene as a UI font row — in the type list the UI pass walks, the base
+array the scene renders and updates, and the find-by-id table the menu's links
+resolve through. The shipped rows keep their places, their words and their
+links; the only one touched is Credits, which gains the down link to the row.
+
+The trailer's **BONUS** row is untouched, and so is its film.
+
+The row is shown and hidden with the list (a port hook per frame,
+`pc_tt_menu_frame`), so it is not up over the attract film, the trailer,
+Options, Credits or the game. It is focused like the rows are, so the pad walks
+onto it from Credits and **A** chooses it.
 
 Choosing it opens the trial list, the port's page (`pc/src/timetrial.cpp`): the
 four trials, Up/Down (or the D-pad) moves, **A** starts the chosen one as a new
@@ -92,9 +100,9 @@ achievements are tied to it — but the test overrides below are.
 menu: a new game in the trial's first scene, with the rules applied as play
 begins.
 
-`PC_ENDGAME=1` unlocks the end of the game at the menu, so a finished game's row
-can be seen without playing through it. Like the other switches that change the
-game, it marks the session casual.
+`PC_ENDGAME=1` unlocks the end of the game at the menu, so the trailer's row can
+be seen (and its film checked) without playing through the game. Like the other
+switches that change the game, it marks the session casual.
 
 `PC_TT_SCENE=<id>` starts the trial at a given scene instead, for the harness:
 it lets a run reach a boss without playing five areas first, and is a scene jump
@@ -120,12 +128,28 @@ clock holding still after a death is visible in the log's `failed … after`
 seconds, and the frozen world in two screenshots taken seconds apart
 (`PC_SHOT`), which come out identical.
 
-## Not built yet
+## Roadmap
 
-- The unlock rule for trial 5 (four S ranks), and its five hit points.
-- The full-game trial and its map-screen warping.
-- The timer and banners in the game's own font and art, and the rocket/START!
-  styling of the design's mockup — the first pass uses the platform's overlay
-  text.
-- Recorded S-rank times.
-- Achievements for the mode.
+Ranked by what makes the mode worth playing, not by effort.
+
+1. **Saved best times, and the design's S times.** `kTimes` is still
+   placeholders, so the letters are not comparable between trials. Record a
+   best time per trial in the save slot (with the casual flag) and show it on
+   the trial list; that is what makes a rank mean anything, and it comes
+   before trial 5's unlock rule, which is four S ranks.
+2. **Achievements for the mode.** The design ties them to the trials and the
+   list has none. The mode already logs `[tt] finished … rank …`, which is what
+   the watchers read, so a first set (finish a trial, S each trial, all
+   upgrades) is a small addition.
+3. **The mode's own font and art.** The timer, `START!` and the rank letters
+   are platform overlay text in this pass; the design's mockup wants the game's
+   font, the rocket styling and a results screen. The same rendering serves the
+   trial list, so it pays for itself.
+4. **Trial 5, the whole game.** The unlock rule (four S ranks), five hit
+   points, no saving, no cutscenes, and warping to any activated gate from the
+   map screen: the map-screen change is gameplay of its own, which is why this
+   is last and not first.
+5. **Test coverage for the mode.** Time-trial frames in `captures.json` (the
+   start banner, the fail and rank screens) so the visual check guards it, and
+   `fake_launcher.py` cases for the menu row and its page — including that
+   `BONUS` still opens the trailer, the regression this row was added to avoid.

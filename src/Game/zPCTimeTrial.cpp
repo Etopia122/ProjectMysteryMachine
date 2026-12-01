@@ -10,7 +10,14 @@
 #include "zScene.h"
 #include "zUI.h"
 #include "zCounter.h"
+#include "xMemMgr.h"
 #include "xString.h"
+
+extern unsigned int gActiveHeap;
+// The mode's row's words: a text asset the port serves (pc/src/timetrial.cpp).
+extern "C" unsigned int pc_timetrial_row_text_id();
+// zScene.cpp's: registers a UI font row the port made with the current scene.
+_zUIFont* pc_scene_add_uifont(const _zUIFont* ent);
 
 extern "C" {
 // The port's own functions: pc/src/*, and the mode switch zGameState.cpp adds.
@@ -33,7 +40,6 @@ unsigned int zVarEntryCB_eVareVarDefeatedMM();
 unsigned int xEntIsVisible(_xEnt* ent);
 char* xSTAssetName(unsigned int aid);
 void* xSTFindAsset(unsigned int aid, unsigned int* size);
-unsigned int finishedGame();
 void zVarUnlockEndGame();
 void zEntEvent(xBase* to, unsigned int toEvent);
 signed int zUIFontEventCB(xBase* from, xBase* to, unsigned int toEvent, float* toParam,
@@ -270,10 +276,12 @@ static _zUIFont* pc_tt_find_row(zScene* s, const char* name)
     return NULL;
 }
 
-// One link of a row, by the event it answers and the event it sends on.
-static void pc_tt_point_link(_zUIFont* row, unsigned short from, unsigned short to,
-                             unsigned int target, unsigned short targetEvent)
+// One link of a row, by the event it answers and the event it sends on. Returns
+// how many links it re-aimed (0 if the row has none of that kind).
+static int pc_tt_point_link(_zUIFont* row, unsigned short from, unsigned short to,
+                            unsigned int target, unsigned short targetEvent)
 {
+    int done = 0;
     unsigned int i;
 
     for (i = 0; i < row->linkCount; i++)
@@ -285,41 +293,138 @@ static void pc_tt_point_link(_zUIFont* row, unsigned short from, unsigned short 
             {
                 row->link[i].dstEvent = targetEvent;
             }
+            done++;
         }
     }
+    return done;
 }
 
-// One of a row's links, copied out by the event it answers and the event it
-// sends on: how the mode borrows the menu's transition links (zeroed if the row
-// has no such link, which then answers nothing).
-static void pc_tt_link_from(p2LinkAsset* dst, _zUIFont* from, unsigned short src,
-                            unsigned short dstEvent)
+// A link a row does not have: the row's links are replaced by a copy with the new
+// one last (the shipped ones are the scene's memory and are left alone).
+static void pc_tt_add_link(_zUIFont* row, unsigned short from, unsigned short to,
+                           unsigned int target)
 {
+    unsigned int n = row->linkCount;
+    p2LinkAsset* links = (p2LinkAsset*)xMemAlloc(gActiveHeap, (n + 1) * sizeof(p2LinkAsset));
+
+    if (links == NULL)
+    {
+        return;
+    }
+    if (n != 0)
+    {
+        memcpy(links, row->link, n * sizeof(p2LinkAsset));
+    }
+    memset(&links[n], 0, sizeof(p2LinkAsset));
+    links[n].srcEvent = from;
+    links[n].dstEvent = to;
+    links[n].dstAssetID = target;
+    row->link = links;
+    row->linkCount = (unsigned char)(n + 1);
+}
+
+// The mode's row is the menu's last one, below Credits: made here rather than
+// taken from a shipped row, so the trailer's BONUS row keeps its place and its
+// film. It is a copy of the Credits row's font, colours and size with its own
+// words ("TIME TRIAL", a text asset the port serves: pc/src/timetrial.cpp),
+// its own event handler, and its own links. The shipped rows are scene objects;
+// pc_scene_add_uifont (zScene.cpp) registers this one in the same three places,
+// which is what makes it render, update and answer the menu's links by id.
+static const char* kRowName = "MNU3 START TIMETRIAL";
+static unsigned int sRowId = 0; // xStrHash(kRowName), once
+static int s_menuRowShown = 0;
+
+// The row this port added, if the current scene still has it: the copy
+// pc_scene_add_uifont made is what the scene walks, so a pointer from before a
+// scene change is not it (and not one to write through).
+static _zUIFont* pc_tt_our_row(zScene* s)
+{
+    _zUIFont* rows;
+    xBase* found;
     unsigned int i;
 
-    memset(dst, 0, sizeof(*dst));
-    for (i = 0; i < from->linkCount; i++)
+    if (sRowId == 0)
     {
-        if (from->link[i].srcEvent == src && from->link[i].dstEvent == dstEvent)
+        sRowId = xStrHash((char*)kRowName);
+    }
+    found = zSceneFindObject(sRowId);
+    rows = (_zUIFont*)s->baseList[33];
+    for (i = 0; found != NULL && i < s->baseCount[33]; i++)
+    {
+        if ((xBase*)&rows[i] == found)
         {
-            *dst = from->link[i];
-            return;
+            return &rows[i];
         }
     }
+    return NULL;
+}
+
+// The mode's row, built from the Credits row (its font, colours, size and
+// highlight) and handed to the scene.
+static _zUIFont* pc_tt_make_row(_zUIFont* from, unsigned int rowId)
+{
+    _zUIFont row;
+    zUIFontAsset* face;
+    p2LinkAsset* links;
+    unsigned int move = xStrHash((char*)"MNU3 TECHBUTTON1_MOVE");
+    unsigned int confirm = xStrHash((char*)"MNU3 TECHBUTTON2_CONFIRM");
+
+    face = (zUIFontAsset*)xMemAlloc(gActiveHeap, sizeof(zUIFontAsset));
+    links = (p2LinkAsset*)xMemAlloc(gActiveHeap, 5 * sizeof(p2LinkAsset));
+    if (face == NULL || links == NULL)
+    {
+        return NULL;
+    }
+
+    *face = *from->fasset;
+    face->pos.y = from->fasset->pos.y + 40.0f; // one row under Credits
+    face->textAssetID = pc_timetrial_row_text_id();
+
+    row = *from;
+    row.id = rowId;
+    row.fasset = face;
+    row.uiFontFlags = face->uiFontFlags;
+    // The row's flags as shipped (0x34: 0x4 is what zUIFont_Render draws, so a row
+    // is drawn at all), less the highlight (0x2) it has not earned yet, plus the
+    // focus (0x8) the menu gives its rows through the group they are in — a group
+    // this row is not in, and a row reads the pad only while focused and
+    // highlighted (zUI_PreUpdate).
+    row.uiFlags = (from->uiFlags & ~2u) | 8u;
+    row.uiButton = 0;
+    row.flags &= ~1; // hidden until the list is up (pc_tt_menu_frame)
+    row.eventFunc = pc_tt_row_event;
+    row.link = links;
+    row.linkCount = 5;
+
+    // Up to Credits, the menu's own highlight move and confirm, and the way in:
+    // 0x60 is the port's marker, which opens the page. No link down: the mode's
+    // row is the last one in the list.
+    memset(links, 0, 5 * sizeof(p2LinkAsset));
+    links[0].srcEvent = 0x49;
+    links[0].dstEvent = 0x50;
+    links[0].dstAssetID = rowId;
+    links[1].srcEvent = 0x49;
+    links[1].dstEvent = 0x4F;
+    links[1].dstAssetID = from->id;
+    links[2].srcEvent = 0x4F;
+    links[2].dstEvent = 0x18;
+    links[2].dstAssetID = move;
+    links[3].srcEvent = 0x3F;
+    links[3].dstEvent = 0x18;
+    links[3].dstAssetID = confirm;
+    links[4].srcEvent = 0x3F;
+    links[4].dstEvent = 0x60;
+    links[4].dstAssetID = rowId;
+
+    return pc_scene_add_uifont(&row);
 }
 
 // The main menu's rows and the links that move between them (zMenu.cpp calls this
-// from zMenuSetup). PC_TTMENU=1 dumps them, which is how the row the mode takes
-// over was worked out.
-//
-// A finished game puts Time Trial where the trailer was, one row further down the
-// list than the trailer: same UI font, same highlight, and the menu's own up/down
-// links re-aimed around it, so it is walked and chosen like any other row.
+// from zMenuSetup). PC_TTMENU=1 dumps them: the shipped rows, then the mode's.
 extern "C" void pc_tt_menu_setup()
 {
     zScene* s = globals.sceneCur;
-    _zUIFont* load;
-    _zUIFont* options;
+    _zUIFont* credits;
     _zUIFont* row;
 
     if (s == NULL || s->sceneID != 'MNU3')
@@ -354,53 +459,76 @@ extern "C" void pc_tt_menu_setup()
     {
         zVarUnlockEndGame();
     }
-    if (!finishedGame())
-    {
-        return;
-    }
-    load = pc_tt_find_row(s, "MNU3 START LOADGAME");
-    options = pc_tt_find_row(s, "MNU3 START OPTIONS");
-    row = pc_tt_find_row(s, "MNU3 START BONUS");
-    if (load == NULL || options == NULL || row == NULL)
-    {
-        return;
-    }
 
-    // The trailer's row becomes the mode's: Options' place, and Options moves
-    // down one to make room for it.
-    row->fasset->pos.x = options->fasset->pos.x;
-    row->fasset->pos.y = options->fasset->pos.y;
-    row->fasset->dim[0] = options->fasset->dim[0];
-    row->fasset->dim[1] = options->fasset->dim[1];
-    options->fasset->pos.y += 40.0f;
-    row->eventFunc = pc_tt_row_event;
-
-    // The row keeps the game's own font, highlight and fade: only its words
-    // change. The trailer's text asset is 24 bytes, so "TIME TRIAL" fits.
+    // The menu is entered more than once in the same scene (title, menu, title),
+    // so the row is only made the first time.
+    row = pc_tt_our_row(s);
+    if (row == NULL)
     {
-        char* text = (char*)xSTFindAsset(row->fasset->textAssetID, 0);
-        if (text != NULL)
+        credits = pc_tt_find_row(s, "MNU3 START CREDITS");
+        if (credits == NULL)
         {
-            strcpy(text + 4, "TIME TRIAL");
+            return;
+        }
+        row = pc_tt_make_row(credits, sRowId);
+        if (row == NULL)
+        {
+            return;
+        }
+        pc_log("[tt] time trial row added below credits");
+    }
+
+    // Credits is the list's last row and has no way down, so the mode's row hangs
+    // off it. That one link, which Credits gains, is the only change to a shipped
+    // row: every other row keeps its place, its links and its behaviour.
+    credits = pc_tt_find_row(s, "MNU3 START CREDITS");
+    if (credits != NULL)
+    {
+        if (pc_tt_point_link(credits, 0x4A, 0x4F, row->id, 0) == 0)
+        {
+            pc_tt_add_link(credits, 0x4A, 0x4F, row->id);
         }
     }
 
-    // New Game -> Load Game -> this row -> Options -> Credits, and back up the
-    // same way.
-    pc_tt_point_link(load, 0x4A, 0x4F, row->id, 0);
-    pc_tt_point_link(options, 0x49, 0x4F, row->id, 0);
-    pc_tt_point_link(row, 0x49, 0x4F, load->id, 0);
-    pc_tt_point_link(row, 0x4A, 0x4F, options->id, 0);
+    s_menuRowEnt = row; // s_menuRow follows Credits from pc_tt_menu_frame
+}
 
-    // Choosing it: 0x60 is the port's own marker, which opens the page. What
-    // used to open the trailer points at it, and the row's hide of the menu's
-    // rows lands on the row instead, so the menu stays up behind the page.
-    pc_tt_point_link(row, 0x3F, 0x126, row->id, 0x60);
-    pc_tt_point_link(row, 0x3F, 0x5F, row->id, 0x61);
+// The menu's own script shows, hides and fades the rows it shipped; the mode's
+// row follows the Credits row instead of being driven: same colours (the menu
+// fades a row's text, not the screen, so this is the fade) and up only while
+// Credits is, which leaves it away over the attract film, the trailer, Options,
+// Credits and the game, and with the list in a transition.
+extern "C" void pc_tt_menu_frame()
+{
+    zScene* s = globals.sceneCur;
+    _zUIFont* row;
+    _zUIFont* credits;
+    int up;
 
+    if (s == NULL || s->sceneID != 'MNU3')
+    {
+        s_menuRowEnt = NULL;
+        s_menuRowShown = 0;
+        s_menuRow = 0;
+        return;
+    }
+    row = pc_tt_our_row(s);
+    credits = pc_tt_find_row(s, "MNU3 START CREDITS");
+    if (row == NULL || credits == NULL)
+    {
+        return;
+    }
     s_menuRowEnt = row;
-    s_menuRow = 1;
-    pc_log("[tt] time trial row under load game");
+    memcpy(row->fasset->color, credits->fasset->color, 4);
+    memcpy(row->fasset->bcolor, credits->fasset->bcolor, 4);
+
+    up = xEntIsVisible((_xEnt*)credits) != 0;
+    if (up != s_menuRowShown)
+    {
+        zEntEvent((xBase*)row, up ? 3 : 4); // the UI font's show and hide
+        s_menuRowShown = up;
+    }
+    s_menuRow = up;
 }
 
 // The page's keyboard shortcut: choosing the row, so it plays the same camera

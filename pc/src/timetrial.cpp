@@ -33,6 +33,7 @@ int pc_tt_start_new_game();
 // This file's own, for the pad's buttons (pc/src/pad.cpp).
 int pc_timetrial_input(int what);
 int pc_tt_menu_row();
+void pc_tt_menu_frame();
 // Renderer (pc/rw/rw_render.cpp).
 void pc_render_set_banner(const char* text, int dim);
 void pc_render_set_timer(const char* text);
@@ -284,6 +285,7 @@ extern "C" unsigned int pc_timetrial_boot_scene(unsigned int fallback)
 // Once per presented frame (pc_events_pump).
 extern "C" void pc_timetrial_frame()
 {
+    pc_tt_menu_frame(); // the menu's row is shown with the menu's list
     if (s_phase == OFF)
     {
         read_pad(); // the menu's row is the way in; this is its keyboard shortcut
@@ -495,3 +497,28 @@ extern "C" int pc_timetrial_blocks_input()
 extern "C" int pc_timetrial_holds_world() { return s_phase == FAILED || s_phase == RANKED; }
 
 extern "C" int pc_timetrial_phase() { return s_phase; }
+
+// The menu row's words. The game's text assets are a four byte prefix then the
+// string, which is all zUIFont_Render reads (text + 4), so the port can serve one
+// of its own: xSTFindAsset asks pc_asset_override first (xstransvc.cpp).
+static const char sRowText[] = "\0\0\0\0TIME TRIAL";
+
+extern "C" unsigned int pc_timetrial_row_text_id()
+{
+    // Not an xStrHash name: the port's own mark, in a range no packaged asset
+    // (whose ids are hashes of four character scene names) lands in.
+    return 0x7EE70001u;
+}
+
+extern "C" void* pc_asset_override(unsigned int aid, unsigned int* size)
+{
+    if (aid != pc_timetrial_row_text_id())
+    {
+        return NULL;
+    }
+    if (size)
+    {
+        *size = sizeof(sRowText);
+    }
+    return (void*)sRowText;
+}

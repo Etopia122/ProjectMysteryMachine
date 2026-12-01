@@ -388,8 +388,23 @@ char* xSTAssetName(unsigned int aid)
     return aname;
 }
 
+#ifdef PC_PORT
+// Assets the port owns rather than a package's: the Time Trial row's words
+// (pc/src/timetrial.cpp). Asked for before any package is searched.
+extern "C" void* pc_asset_override(unsigned int aid, unsigned int* size);
+#endif
+
 void* xSTFindAsset(unsigned int aid, unsigned int* size)
 {
+#ifdef PC_PORT
+    {
+        void* mine = pc_asset_override(aid, size);
+        if (mine != NULL)
+        {
+            return mine;
+        }
+    }
+#endif
     void* memloc = 0;
     signed int scncnt = XST_cnt_locked();
     for (signed int i = 0; i < scncnt; i++)

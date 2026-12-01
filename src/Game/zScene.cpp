@@ -2833,6 +2833,98 @@ xBase* zSceneFindObject(unsigned int gameID)
 }
 #pragma auto_inline reset
 
+#ifdef PC_PORT
+// The find-by-id table is filled when the scene loads, so an object the port
+// moves to a new address (pc_scene_add_uifont copies the list) has to be pointed
+// at again, or the menu's links would reach the copy nothing renders. An id
+// already in the table takes the new object; a new one is inserted where Get's
+// probe would look for it.
+static void zSceneObjHashtableSet(unsigned int id, xBase* base)
+{
+    signed int k = id & (scobj_size - 1);
+    for (signed int i = 0; i < scobj_size; i++)
+    {
+        IDBasePair* p = &scobj_idbps[k];
+        if (p->id == id)
+        {
+            p->base = base;
+            return;
+        }
+        if (p->id == 0)
+        {
+            zSceneObjHashtableAdd(id, base);
+            return;
+        }
+        k++;
+        if (k == scobj_size)
+        {
+            k = 0;
+        }
+    }
+}
+
+// A UI font row the port makes at runtime (zPCTimeTrial.cpp's Time Trial row). A
+// scene object lives in three places, and the shipped rows are in all three: the
+// base array the render and update walks visit, the type list the UI font pass
+// walks (baseList/baseCount), and the find-by-id table the menu's links resolve
+// their targets through. The base array and the type list are replaced by copies
+// that end with the new row; the scene's own memory is left as it was. Returns
+// the registered row, which is not the pointer passed in.
+_zUIFont* pc_scene_add_uifont(const _zUIFont* ent)
+{
+    zScene* s = globals.sceneCur;
+    _zUIFont* old;
+    _zUIFont* list;
+    xBase** base;
+    unsigned int n;
+
+    if (s == NULL || ent == NULL)
+    {
+        return NULL;
+    }
+
+    n = s->baseCount[33];
+    old = (_zUIFont*)s->baseList[33];
+    list = (_zUIFont*)xMemAlloc(gActiveHeap, (n + 1) * sizeof(_zUIFont));
+    base = (xBase**)xMemAlloc(gActiveHeap, (s->num_base + 1) * sizeof(xBase*));
+    if (list == NULL || base == NULL)
+    {
+        return NULL;
+    }
+
+    if (n != 0)
+    {
+        memcpy(list, old, n * sizeof(_zUIFont));
+        memcpy(base, s->base, s->num_base * sizeof(xBase*));
+        // The base array points at the old list: move it to the copies, or the
+        // render and update walks would keep visiting objects the links and the
+        // scripts no longer reach.
+        for (unsigned int i = 0; i < s->num_base; i++)
+        {
+            char* p = (char*)base[i];
+            if (p >= (char*)old && p < (char*)(old + n))
+            {
+                base[i] = (xBase*)&list[(p - (char*)old) / (signed int)sizeof(_zUIFont)];
+            }
+        }
+    }
+    list[n] = *ent;
+    s->baseList[33] = (xBase*)list;
+    s->baseCount[33] = n + 1;
+
+    base[s->num_base] = (xBase*)&list[n];
+    s->base = base;
+    s->num_base = s->num_base + 1;
+
+    for (unsigned int i = 0; i <= n; i++)
+    {
+        zSceneObjHashtableSet(list[i].id, (xBase*)&list[i]);
+    }
+
+    return &list[n];
+}
+#endif // PC_PORT
+
 xBase* zSceneGetObject(signed int type, signed int idx)
 {
     zScene* s = globals.sceneCur;
