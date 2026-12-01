@@ -581,6 +581,7 @@ xPar* zParEmitterEmitCustom(_zParEmitter* p, float dt, _zParEmitterCustomSetting
 }
 
 #ifdef PC_PORT
+#include "iCamera.h"
 extern "C" float pc_setting_float(const char* key, float def);
 #endif
 
@@ -595,12 +596,20 @@ static inline signed int zParEmitterCull(zParEmitterAsset* a, xPar* p)
         float d2 = dx * dx + dy * dy + dz * dz;
 #ifdef PC_PORT
         // The player's graphics.effects_distance: effects that stop at a
-        // distance (cull mode 3) reach that many times farther.
+        // distance (cull mode 3) reach that many times farther. They never stop
+        // inside the range graphics.draw_distance lets the camera see: a pit's
+        // smoke going out while its hole is in view reads as a broken effect
+        // (the collapsing-floor corridor of r001 does this with a raised draw
+        // distance and the default effects distance).
         static float far;
         if (far == 0.0f)
         {
             far = pc_setting_float("graphics.effects_distance", 1.0f);
             far = far < 1.0f ? 1.0f : far > 8.0f ? 8.0f : far;
+            if (far < pc_draw_distance())
+            {
+                far = pc_draw_distance();
+            }
         }
         if (a->cull_mode == 3)
         {

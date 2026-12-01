@@ -150,7 +150,7 @@ test runs). Without it everything is as before.
 | `display.hud` | `wide`: on a wide screen each HUD element hugs its side (zHud_Render, PC_PORT); `classic`: the 4:3 layout |
 | `graphics.fps` | 30 (GameCube) or 60: one VI retrace per frame; the few per-frame factors and steps scale (PC_FRAME_FACTOR/STEP in pc_compat.h), gravity on Scooby keeps 30 Hz steps so jumps match, every-frame particle calls with 1/30 emit every other frame |
 | `graphics.draw_distance` | 1-8: far plane and fog (iCamera.cpp, PC_PORT) |
-| `graphics.effects_distance` | 1-8: distance-culled particle emitters (zParEmitter.cpp, PC_PORT) |
+| `graphics.effects_distance` | 1-8: distance-culled particle emitters (zParEmitter.cpp, PC_PORT); never shorter than `draw_distance`, so an effect cannot disappear inside the visible range (a pit's smoke going out while its hole is in view) |
 | `graphics.fov` | 0-30 degrees added to the game camera (iCameraSetFOV, PC_PORT) |
 | `graphics.brightness` | 0.5-2: the finished frame scaled by a blend pass (gpu_gl.cpp) |
 | `graphics.shadow_res` | 256 (GameCube), 512, 1024, 2048: the shadow camera's target (SetupShadow, PC_PORT) |

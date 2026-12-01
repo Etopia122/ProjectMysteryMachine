@@ -8,8 +8,9 @@ extern "C" void* memcpy(void* dst, const void* src, unsigned int n);
 #ifdef PC_PORT
 extern "C" float pc_setting_float(const char* key, float def);
 // The player's graphics.draw_distance: how many times farther than on
-// GameCube the camera sees; fog moves out with the far plane (1-8).
-static float pc_draw_distance()
+// GameCube the camera sees; fog moves out with the far plane (1-8). The
+// distance-culled effects read it too (zParEmitterCull).
+float pc_draw_distance()
 {
     static float d;
     if (d == 0.0f)
