@@ -25,4 +25,10 @@ public:
 
 void iCameraSetFogParams(iFogParams* fp, float time);
 
+#ifdef PC_PORT
+// The player's graphics.draw_distance (1-8): the far plane and fog are scaled
+// by it, and distance-culled effects never stop inside that range.
+float pc_draw_distance();
+#endif
+
 #endif
