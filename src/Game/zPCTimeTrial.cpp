@@ -331,41 +331,16 @@ static void pc_tt_add_link(_zUIFont* row, unsigned short from, unsigned short to
 // pc_scene_add_uifont (zScene.cpp) registers this one in the same three places,
 // which is what makes it render, update and answer the menu's links by id.
 static const char* kRowName = "MNU3 START TIMETRIAL";
-static unsigned int sRowId = 0; // xStrHash(kRowName), once
 static int s_menuRowShown = 0;
-
-// The row this port added, if the current scene still has it: the copy
-// pc_scene_add_uifont made is what the scene walks, so a pointer from before a
-// scene change is not it (and not one to write through).
-static _zUIFont* pc_tt_our_row(zScene* s)
-{
-    _zUIFont* rows;
-    xBase* found;
-    unsigned int i;
-
-    if (sRowId == 0)
-    {
-        sRowId = xStrHash((char*)kRowName);
-    }
-    found = zSceneFindObject(sRowId);
-    rows = (_zUIFont*)s->baseList[33];
-    for (i = 0; found != NULL && i < s->baseCount[33]; i++)
-    {
-        if ((xBase*)&rows[i] == found)
-        {
-            return &rows[i];
-        }
-    }
-    return NULL;
-}
 
 // The mode's row, built from the Credits row (its font, colours, size and
 // highlight) and handed to the scene.
-static _zUIFont* pc_tt_make_row(_zUIFont* from, unsigned int rowId)
+static _zUIFont* pc_tt_make_row(_zUIFont* from)
 {
     _zUIFont row;
     zUIFontAsset* face;
     p2LinkAsset* links;
+    unsigned int rowId = xStrHash((char*)kRowName);
     unsigned int move = xStrHash((char*)"MNU3 TECHBUTTON1_MOVE");
     unsigned int confirm = xStrHash((char*)"MNU3 TECHBUTTON2_CONFIRM");
 
@@ -462,7 +437,7 @@ extern "C" void pc_tt_menu_setup()
 
     // The menu is entered more than once in the same scene (title, menu, title),
     // so the row is only made the first time.
-    row = pc_tt_our_row(s);
+    row = pc_tt_find_row(s, kRowName);
     if (row == NULL)
     {
         credits = pc_tt_find_row(s, "MNU3 START CREDITS");
@@ -470,7 +445,7 @@ extern "C" void pc_tt_menu_setup()
         {
             return;
         }
-        row = pc_tt_make_row(credits, sRowId);
+        row = pc_tt_make_row(credits);
         if (row == NULL)
         {
             return;
@@ -512,7 +487,7 @@ extern "C" void pc_tt_menu_frame()
         s_menuRow = 0;
         return;
     }
-    row = pc_tt_our_row(s);
+    row = pc_tt_find_row(s, kRowName);
     credits = pc_tt_find_row(s, "MNU3 START CREDITS");
     if (row == NULL || credits == NULL)
     {
