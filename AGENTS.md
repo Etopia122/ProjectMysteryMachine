@@ -6,7 +6,10 @@ The PC release is built by `.github/workflows/pc-release.yml`: pushing a `v*`
 tag builds the port with the MSYS2 mingw32 toolchain, packages it with
 `python pc/tools/package.py --no-captures`, verifies the archive and opens a
 **draft** release with `ProjectMysteryMachine.zip` and the matching `.sha256`.
-Nothing is public until the draft is reviewed and published by hand.
+Nothing is public until the draft is reviewed and published by hand. When the
+draft is ready, the same workflow merges the tag into `pc-port`, the branch
+every later release is cut from. A merge conflict fails the job and leaves
+`pc-port` unchanged; resolve it by hand.
 `workflow_dispatch` runs the build and verification without creating a
 release.
 
