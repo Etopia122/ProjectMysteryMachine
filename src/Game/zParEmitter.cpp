@@ -583,6 +583,7 @@ xPar* zParEmitterEmitCustom(_zParEmitter* p, float dt, _zParEmitterCustomSetting
 #ifdef PC_PORT
 #include "iCamera.h"
 extern "C" float pc_setting_float(const char* key, float def);
+extern "C" int pc_settings_revision(void);
 #endif
 
 static inline signed int zParEmitterCull(zParEmitterAsset* a, xPar* p)
@@ -602,8 +603,10 @@ static inline signed int zParEmitterCull(zParEmitterAsset* a, xPar* p)
         // (the collapsing-floor corridor of r001 does this with a raised draw
         // distance and the default effects distance).
         static float far;
-        if (far == 0.0f)
+        static int rev = -1;
+        if (rev != pc_settings_revision())
         {
+            rev = pc_settings_revision();
             far = pc_setting_float("graphics.effects_distance", 1.0f);
             far = far < 1.0f ? 1.0f : far > 8.0f ? 8.0f : far;
             if (far < pc_draw_distance())

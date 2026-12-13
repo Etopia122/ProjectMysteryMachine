@@ -96,6 +96,64 @@ static float parse_aspect(const char* a)
     return 0.0f;
 }
 
+// Options menu: apply a display setting at once, without a restart. Exclusive
+// fullscreen takes width x height; borderless uses the desktop's resolution and
+// windowed is a plain resizable window.
+extern "C" void pc_display_apply(const char* mode, int width, int height, int vsync)
+{
+    if (!s_window)
+    {
+        return;
+    }
+    if (!mode)
+    {
+        mode = "windowed";
+    }
+    width = width < 320 ? 320 : width;
+    height = height < 240 ? 240 : height;
+    if (!strcmp(mode, "fullscreen"))
+    {
+        SDL_DisplayMode dm;
+        if (SDL_GetWindowDisplayMode(s_window, &dm) == 0)
+        {
+            dm.w = width;
+            dm.h = height;
+            dm.refresh_rate = 0;
+            if (SDL_SetWindowDisplayMode(s_window, &dm) != 0)
+            {
+                pc_log("[gl] display mode %dx%d not available: %s", width, height, SDL_GetError());
+            }
+        }
+        SDL_SetWindowFullscreen(s_window, SDL_WINDOW_FULLSCREEN);
+    }
+    else if (!strcmp(mode, "borderless"))
+    {
+        SDL_SetWindowFullscreen(s_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+    else
+    {
+        SDL_SetWindowFullscreen(s_window, 0);
+        SDL_SetWindowSize(s_window, width, height);
+        SDL_SetWindowPosition(s_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
+    SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+    SDL_GL_GetDrawableSize(s_window, &s_winW, &s_winH);
+    pc_log("[gl] display %s %dx%d, vsync %d", mode, width, height, vsync);
+}
+
+// Options menu: the game area's shape changes with the next frame.
+extern "C" void pc_display_set_aspect(const char* aspect)
+{
+    s_aspect = parse_aspect(aspect);
+}
+
+// Options menu: vsync alone, without touching the window's mode or position.
+extern "C" void pc_display_set_vsync(int on)
+{
+    SDL_GL_SetSwapInterval(on ? 1 : 0);
+    pc_log("[gl] vsync %d", on);
+}
+
 bool gpu_open()
 {
     SDL_InitSubSystem(SDL_INIT_VIDEO);
@@ -716,8 +774,10 @@ static void maybe_screenshot()
 static void apply_brightness()
 {
     static float b = -1.0f;
-    if (b < 0.0f)
+    static int rev = -1;
+    if (rev != pc_settings_revision())
     {
+        rev = pc_settings_revision();
         b = pc_setting_float("graphics.brightness", 1.0f);
         b = b < 0.5f ? 0.5f : b > 2.0f ? 2.0f : b;
     }
@@ -770,6 +830,12 @@ static void apply_brightness()
 void gpu_present()
 {
     apply_brightness();
+    // The options panel goes over the finished, brightness-scaled frame, so a
+    // dim setting darkens the game and not the menu itself.
+    if (pc_options_active())
+    {
+        pc_options_draw();
+    }
     maybe_screenshot();
     SDL_GL_SwapWindow(s_window);
     set_viewport();

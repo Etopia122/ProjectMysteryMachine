@@ -3111,11 +3111,54 @@ void ButtonBBCheck(_xEnt* ent)
     }
 }
 
+// The crypt vases in "A Tight Spot for a Grave Plot! Part 2" are a visible
+// rocking platform (PLAT subtype 4) with a hidden falling copy (PLAT subtype 3)
+// at the same spot. The scene's chain trigger normally starts the fall, but the
+// shared chain asset has no per-scene transform on the port and sits at the
+// origin, so the trigger never enables. A helmet hit starts the fall directly:
+// hide the rocking copy, show the falling one and run its path.
+static void CryptUrnHeadbutt(_xEnt* plat)
+{
+    if (plat->subType != 4 || plat->asset == NULL || plat->asset->modelInfoID != 0xC4FD0795)
+    {
+        return;
+    }
+
+    for (unsigned short i = 0; i < globals.sceneCur->num_dyns; i++)
+    {
+        _xEnt* e = globals.sceneCur->dyns[i];
+        if (e == NULL || e == plat || e->baseType != 6 || e->subType != 3 || e->asset == NULL ||
+            e->asset->modelInfoID != 0xC4FD0795 || (e->flags & 1) || e->frame == NULL)
+        {
+            continue;
+        }
+
+        float dx = e->frame->mat.pos.x - plat->frame->mat.pos.x;
+        float dy = e->frame->mat.pos.y - plat->frame->mat.pos.y;
+        float dz = e->frame->mat.pos.z - plat->frame->mat.pos.z;
+        if (dx > -0.6f && dx < 0.6f && dy > -0.6f && dy < 0.6f && dz > -0.6f && dz < 0.6f)
+        {
+            zEntEvent(e, 0x55);
+            zEntEvent(e, 0x12);
+            zEntEvent(plat, 0x56);
+            break;
+        }
+    }
+}
+
 void DestructObjBBCheck(_xEnt* ent)
 {
     if (ent->collis->dyn_eidx > ent->collis->dyn_sidx)
     {
         _xCollis* coll = &ent->collis->colls[ent->collis->dyn_sidx];
+        for (_xCollis* c = &ent->collis->colls[ent->collis->dyn_sidx];
+             c < &ent->collis->colls[ent->collis->dyn_eidx]; c++)
+        {
+            if (c->optr != NULL && ((xBase*)c->optr)->baseType == 0x06)
+            {
+                CryptUrnHeadbutt((_xEnt*)c->optr);
+            }
+        }
         if (coll->optr != NULL && ((xBase*)coll->optr)->baseType == 0x1B)
         {
             HeadbuttTest(&ent->collis->colls[ent->collis->dyn_sidx], &ent->collis->colls[ent->collis->dyn_eidx], 0.1f, DestructObjHBCallback);
@@ -7656,6 +7699,10 @@ static void PlayerHangUpdate(_xEnt* ent, float mag, float angle, float dt)
         globals.player.Jump_CanDouble = 1;
         globals.player.Jump_CanFloat = 1;
         ent->frame->vel.y = globals.player.HangVel.y;
+        // A hangable can switch itself off while the player holds it (a rope
+        // that is pulled, for one): HangEnt is cleared above, and the rest of
+        // this update has nothing left to hang from.
+        return;
     }
 
     float px = ((_xMat4x3*)model->Mat)->pos.x;

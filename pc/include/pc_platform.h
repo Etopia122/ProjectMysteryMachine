@@ -29,6 +29,17 @@ const char* pc_data_dir(void);
 const char* pc_setting_str(const char* key, const char* def);
 int pc_setting_int(const char* key, int def);
 float pc_setting_float(const char* key, float def);
+// Changes one setting: the file is updated in place and the game uses the new
+// value at once (caches compare pc_settings_revision). 1 on success.
+int pc_setting_set_str(const char* key, const char* value);
+int pc_setting_set_int(const char* key, int value);
+int pc_setting_set_float(const char* key, float value);
+int pc_settings_revision(void);
+
+// Display changes from the options menu (pc/rw/gpu_gl.cpp), applied at once.
+void pc_display_apply(const char* mode, int width, int height, int vsync);
+void pc_display_set_aspect(const char* aspect);
+void pc_display_set_vsync(int on);
 
 // Folder the program runs from, with a trailing slash (saves go under it).
 const char* pc_base_path(void);
@@ -65,6 +76,25 @@ void pc_debug_menu_toggle(void);
 int pc_debug_menu_key(int key);
 int pc_debug_menu_active(void);
 void pc_debug_menu_frame(void);
+// In-game options menu (pc/src/options_menu.cpp), F2 on PC.
+void pc_options_toggle(void);
+int pc_options_key(int key);
+int pc_options_active(void);
+void pc_options_frame(void);
+void pc_options_page(int dir);
+// Its panel is drawn instead of the debug readout while it is open.
+void pc_options_draw(void);
+// Mouse use: window size, pointer position, left click, wheel steps.
+int pc_options_pointer(int window_w, int window_h, int x, int y, int click, int wheel);
+
+// Small immediate-mode UI for the options panel (pc/rw/rw_render.cpp):
+// rectangles, arrowheads and the 5x7 font, in window pixels.
+void pc_ui_begin(int* width, int* height);
+void pc_ui_rect(float x, float y, float w, float h, unsigned int rgba);
+void pc_ui_tri(float cx, float cy, float size, int dir, unsigned int rgba);
+void pc_ui_text(float x, float y, int scale, const char* text, unsigned int rgba);
+int pc_ui_text_width(const char* text, int scale);
+void pc_ui_end(void);
 void pc_debug_coords_toggle(void);
 void pc_debug_coords_save(void);
 void pc_debug_coords_return(void);
