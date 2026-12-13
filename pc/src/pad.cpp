@@ -18,6 +18,7 @@
 
 extern "C" {
 int pc_debug_menu_active();
+int pc_options_active();
 
 struct PADStatus
 {
@@ -73,7 +74,11 @@ void PADControlMotor(int chan, unsigned int command)
     {
         if (command == 1)
         {
-            SDL_GameControllerRumble(s_ctrl, 0x6000, 0x6000, 100);
+            // controller.rumble: on by default; the options menu can turn it off.
+            if (pc_setting_int("controller.rumble", 1))
+            {
+                SDL_GameControllerRumble(s_ctrl, 0x6000, 0x6000, 100);
+            }
         }
         else
         {
@@ -133,14 +138,20 @@ static std::string trim(const std::string& t)
 
 static void load_bindings()
 {
-    static bool loaded;
-    if (loaded)
+    // Re-read after an options menu change (keyboard/controller bindings and
+    // controller.sticks are settable at once).
+    static int loaded_rev = -1;
+    int rev = pc_settings_revision();
+    if (loaded_rev == rev)
     {
         return;
     }
-    loaded = true;
+    loaded_rev = rev;
     for (int i = 0; i < kNumActions; i++)
     {
+        s_bind[i].keys.clear();
+        s_bind[i].button = SDL_CONTROLLER_BUTTON_INVALID;
+        s_bind[i].axis = SDL_CONTROLLER_AXIS_INVALID;
         std::string key = std::string("keyboard.") + kActions[i].name;
         std::string list = pc_setting_str(key.c_str(), kActions[i].keys);
         size_t pos = 0;
@@ -193,9 +204,9 @@ unsigned int PADRead(PADStatus* status)
     SDL_PumpEvents();
     open_controller();
     PADStatus& p = status[0];
-    if (pc_debug_menu_active())
+    if (pc_debug_menu_active() || pc_options_active())
     {
-        return 0x80000000; // the debug menu has the keyboard and controller
+        return 0x80000000; // the open menu has the keyboard and controller
     }
     load_bindings();
     const Uint8* k = SDL_GetKeyboardState(NULL);

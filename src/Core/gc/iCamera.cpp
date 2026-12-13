@@ -7,14 +7,17 @@ extern "C" void* memcpy(void* dst, const void* src, unsigned int n);
 
 #ifdef PC_PORT
 extern "C" float pc_setting_float(const char* key, float def);
+extern "C" int pc_settings_revision(void);
 // The player's graphics.draw_distance: how many times farther than on
 // GameCube the camera sees; fog moves out with the far plane (1-8). The
 // distance-culled effects read it too (zParEmitterCull).
 float pc_draw_distance()
 {
     static float d;
-    if (d == 0.0f)
+    static int rev = -1;
+    if (rev != pc_settings_revision())
     {
+        rev = pc_settings_revision();
         d = pc_setting_float("graphics.draw_distance", 1.0f);
         d = d < 1.0f ? 1.0f : d > 8.0f ? 8.0f : d;
     }
@@ -224,8 +227,10 @@ void iCameraSetFOV(RwCamera* cam, float fov)
     // The player's graphics.fov: degrees added to the game camera's view
     // (0-30; widescreen widens it sideways on top of this).
     static float extra = -1.0f;
-    if (extra < 0.0f)
+    static int rev = -1;
+    if (rev != pc_settings_revision())
     {
+        rev = pc_settings_revision();
         extra = pc_setting_float("graphics.fov", 0.0f);
         extra = extra < 0.0f ? 0.0f : extra > 30.0f ? 30.0f : extra;
     }

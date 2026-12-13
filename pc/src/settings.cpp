@@ -11,6 +11,20 @@
 #include <string.h>
 #include <map>
 #include <string>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+// Where a changed setting goes: the same file the game read at startup.
+static std::string settings_path()
+{
+    const char* env = getenv("PC_SETTINGS");
+    return env ? std::string(env) : std::string(pc_base_path()) + "scooby.ini";
+}
+
+// Bumped by every setter, so values a frame cached (brightness, draw
+// distance, ...) are read again the next time they are used.
+static int s_revision = 1;
 
 static std::map<std::string, std::string>& settings()
 {
@@ -21,9 +35,7 @@ static std::map<std::string, std::string>& settings()
         return s_map;
     }
     s_loaded = true;
-    // PC_SETTINGS=<file> reads another file (test runs).
-    const char* env = getenv("PC_SETTINGS");
-    std::string path = env ? std::string(env) : std::string(pc_base_path()) + "scooby.ini";
+    std::string path = settings_path();
     FILE* f = fopen(path.c_str(), "r");
     if (!f)
     {
@@ -111,4 +123,58 @@ extern "C" float pc_setting_float(const char* key, float def)
 {
     const char* v = pc_setting_str(key, NULL);
     return v && *v ? (float)atof(v) : def;
+}
+
+extern "C" int pc_settings_revision(void)
+{
+    return s_revision;
+}
+
+// Writes one key to scooby.ini, keeping the launcher's comments and every
+// other key as they are. The running game uses the new value at once: the
+// caches compare pc_settings_revision.
+extern "C" int pc_setting_set_str(const char* key, const char* value)
+{
+    if (!key || !value)
+    {
+        return 0;
+    }
+    std::string k = key;
+    for (char& c : k)
+    {
+        c = (char)tolower((unsigned char)c);
+    }
+    settings()[k] = value;
+    s_revision++;
+    std::string path = settings_path();
+    size_t dot = k.find('.');
+    std::string section = dot == std::string::npos ? std::string() : k.substr(0, dot);
+    std::string name = dot == std::string::npos ? k : k.substr(dot + 1);
+#ifdef _WIN32
+    if (!WritePrivateProfileStringA(section.c_str(), name.c_str(), value, path.c_str()))
+    {
+        pc_log("[settings] could not write %s to %s", k.c_str(), path.c_str());
+        return 0;
+    }
+    pc_log("[settings] %s = %s", k.c_str(), value);
+    return 1;
+#else
+    // The in-memory value is live; only this platform has no ini writer.
+    pc_log("[settings] %s = %s (not saved to a file)", k.c_str(), value);
+    return 0;
+#endif
+}
+
+extern "C" int pc_setting_set_int(const char* key, int value)
+{
+    char text[32];
+    snprintf(text, sizeof(text), "%d", value);
+    return pc_setting_set_str(key, text);
+}
+
+extern "C" int pc_setting_set_float(const char* key, float value)
+{
+    char text[32];
+    snprintf(text, sizeof(text), "%.2f", value);
+    return pc_setting_set_str(key, text);
 }

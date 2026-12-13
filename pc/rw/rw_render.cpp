@@ -511,8 +511,10 @@ extern "C" void pc_render_hud_anchor(int side)
 extern "C" float pc_render_hud_shift()
 {
     static int classic = -1;
-    if (classic < 0)
+    static int rev = -1;
+    if (rev != pc_settings_revision())
     {
+        rev = pc_settings_revision();
         classic = !strcmp(pc_setting_str("display.hud", "wide"), "classic");
     }
     if (!s_hudSide || classic || !s_open || gpu_target())
@@ -1941,6 +1943,153 @@ static char s_overlay[4096];
 extern "C" void pc_render_set_overlay(const char* text)
 {
     snprintf(s_overlay, sizeof(s_overlay), "%s", text ? text : "");
+}
+
+// ---------------------------------------------------------------- options UI
+// Panels, coloured text and arrows for the options menu
+// (pc/src/options_menu.cpp), drawn with the same 5x7 font in window pixels.
+// Quads are batched per colour, so a screen is a handful of draws.
+struct UiBatch
+{
+    unsigned int rgba;
+    std::vector<float> v;
+};
+static std::vector<UiBatch> s_uiBatches;
+
+// Only joins the batch just added: the panel is painted in call order, and
+// merging colours across an opaque rectangle would put text behind it.
+static UiBatch* ui_batch(unsigned int rgba)
+{
+    if (!s_uiBatches.empty() && s_uiBatches.back().rgba == rgba)
+    {
+        return &s_uiBatches.back();
+    }
+    s_uiBatches.push_back(UiBatch{ rgba, std::vector<float>() });
+    return &s_uiBatches.back();
+}
+
+extern "C" void pc_ui_begin(int* width, int* height)
+{
+    s_uiBatches.clear();
+    gpu_set_target(NULL);
+    int w = 0, h = 0;
+    gpu_overlay_begin(&w, &h);
+    float p[16];
+    ortho(p, 0, (float)w, (float)h, 0);
+    gpu_set_projection(p);
+    gpu_set_modelview(kIdentity);
+    *width = w;
+    *height = h;
+}
+
+extern "C" void pc_ui_rect(float x, float y, float w, float h, unsigned int rgba)
+{
+    if (w <= 0.0f || h <= 0.0f)
+    {
+        return;
+    }
+    UiBatch* b = ui_batch(rgba);
+    const float v[12] = { x, y, x + w, y, x + w, y + h, x, y, x + w, y + h, x, y + h };
+    b->v.insert(b->v.end(), v, v + 12);
+}
+
+// A filled arrowhead: dir 1 points right, -1 left.
+extern "C" void pc_ui_tri(float cx, float cy, float size, int dir, unsigned int rgba)
+{
+    UiBatch* b = ui_batch(rgba);
+    float half = size * 0.5f;
+    float v[6] = { cx, cy - half, cx, cy + half, cx + dir * size, cy };
+    b->v.insert(b->v.end(), v, v + 6);
+}
+
+extern "C" int pc_ui_text_width(const char* text, int scale)
+{
+    int n = text ? (int)strlen(text) : 0;
+    return n > 0 ? n * 6 * scale - scale : 0;
+}
+
+extern "C" void pc_ui_text(float x, float y, int scale, const char* text, unsigned int rgba)
+{
+    if (!text || !*text)
+    {
+        return;
+    }
+    UiBatch* b = ui_batch(rgba);
+    float cx = x;
+    for (const char* c = text; *c; c++)
+    {
+        char ch = *c >= 'a' && *c <= 'z' ? *c - 32 : *c;
+        if (ch == ' ')
+        {
+            cx += 6 * scale;
+            continue;
+        }
+        for (size_t g = 0; g < sizeof(s_font) / sizeof(s_font[0]); g++)
+        {
+            if (s_font[g].c != ch)
+            {
+                continue;
+            }
+            // One quad per run of set pixels in a row.
+            for (int r = 0; r < 7; r++)
+            {
+                int col = 0;
+                while (col < 5)
+                {
+                    while (col < 5 && !(s_font[g].rows[r] & (0x10 >> col)))
+                    {
+                        col++;
+                    }
+                    int start = col;
+                    while (col < 5 && (s_font[g].rows[r] & (0x10 >> col)))
+                    {
+                        col++;
+                    }
+                    if (col > start)
+                    {
+                        const float v[12] = { cx + start * scale, y + r * scale, cx + col * scale, y + r * scale,
+                                              cx + col * scale, y + (r + 1) * scale, cx + start * scale, y + r * scale,
+                                              cx + col * scale, y + (r + 1) * scale, cx + start * scale,
+                                              y + (r + 1) * scale };
+                        b->v.insert(b->v.end(), v, v + 12);
+                    }
+                }
+            }
+            break;
+        }
+        cx += 6 * scale;
+    }
+}
+
+extern "C" void pc_ui_end()
+{
+    for (UiBatch& b : s_uiBatches)
+    {
+        if (b.v.empty())
+        {
+            continue;
+        }
+        GpuState s;
+        memset(&s, 0, sizeof(s));
+        s.blend = true;
+        s.srcBlend = PC_BLEND_SRCALPHA;
+        s.dstBlend = PC_BLEND_INVSRCALPHA;
+        s.alphaFunc = PC_ALPHA_ALWAYS;
+        s.cull = PC_CULL_NONE;
+        s.colorWrite = s.alphaWrite = true;
+        s.matColor = RwRGBA{ 255, 255, 255, 255 };
+        s.addColor = RwRGBA{ 0, 0, 0, 0 };
+        GpuVerts v;
+        memset(&v, 0, sizeof(v));
+        v.pos = b.v.data();
+        v.posStride = 2 * sizeof(float);
+        v.posSize = 2;
+        v.constCol = RwRGBA{ (unsigned char)(b.rgba >> 24), (unsigned char)(b.rgba >> 16),
+                             (unsigned char)(b.rgba >> 8), (unsigned char)b.rgba };
+        v.count = (int)b.v.size() / 2;
+        gpu_draw(s, v, PRIM_TRIANGLES, NULL, 0);
+    }
+    s_uiBatches.clear();
 }
 
 static void overlay_rect(std::vector<float>& q, int x0, int y0, int x1, int y1)
