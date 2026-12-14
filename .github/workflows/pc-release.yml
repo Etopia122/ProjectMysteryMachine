@@ -38,7 +38,9 @@ jobs:
           # The runner's MSYS2 is recent enough that a full -Syu every release
           # only adds time and flakiness; the package cache keeps re-runs fast.
           update: false
-          cache: true
+          # A corrupted package cache makes gcc start but fail to run cc1.
+          # Download the toolchain fresh so a bad cache cannot break a release.
+          cache: false
           # SDL2's dependencies that the 32-bit repo still has; SDL2 itself is
           # pinned in a later step. Keep this scalar to package names only:
           # comments inside it are folded into the command as arguments.
