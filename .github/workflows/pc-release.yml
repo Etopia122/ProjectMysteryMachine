@@ -146,9 +146,11 @@ jobs:
           ls -l pc/tools/build_ffmpeg.sh
           /mingw32/bin/gcc --version
           /mingw32/bin/gcc -dumpmachine
-          printf 'int main(void){return 0;}\n' > /tmp/pmm-gcc-test.c
-          /mingw32/bin/gcc /tmp/pmm-gcc-test.c -o /tmp/pmm-gcc-test.exe
-          /tmp/pmm-gcc-test.exe
+          ls -l /mingw32/lib/gcc/i686-w64-mingw32/16.2.0/cc1.exe /mingw32/bin/as.exe /mingw32/bin/ld.exe
+          mkdir -p build
+          printf 'int main(void){return 0;}\n' > build/pmm-gcc-test.c
+          /mingw32/bin/gcc build/pmm-gcc-test.c -o build/pmm-gcc-test.exe 2>&1
+          ./build/pmm-gcc-test.exe 2>&1
 
       - name: Build minimal static FFmpeg
         run: sh pc/tools/build_ffmpeg.sh
