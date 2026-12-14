@@ -35,6 +35,9 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW32
+          # The default minimal PATH leaves out /mingw32/bin, where gcc, ld,
+          # cmake and ninja live; the toolchain record and build need them.
+          path-type: strict
           # The runner's MSYS2 is recent enough that a full -Syu every release
           # only adds time and flakiness; the package cache keeps re-runs fast.
           update: false
