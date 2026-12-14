@@ -11,7 +11,8 @@
     ]
   },
   "start": {
-    "program": ["scooby.exe"]
+    "program": ["scooby.exe"],
+    "args": ["--mods", "{install}/mods"]
   },
   "prepare": {
     "program": ["scooby_launcher.exe"],
@@ -183,10 +184,12 @@
   "saves": ["{install}/save"],
   "folders": {
     "saves": [{ "path": "{install}/save" }],
-    "logs": [{ "path": "{config}/ProjectMysteryMachine/logs" }]
+    "logs": [{ "path": "{config}/ProjectMysteryMachine/logs" }],
+    "mods": [{ "path": "{install}/mods" }]
   },
   "actions": [
-    { "id": "saves", "label": "Saves", "help": "Scooby's memory card (card A).", "open": "saves" },
+    { "id": "saves", "label": "Saves", "help": "Scooby's memory card (card A). Modded games keep their saves in its mods subfolder.", "open": "saves" },
+    { "id": "mods", "label": "Mods", "help": "Drop a mod .zip in this folder and start the game. The game imports it on the next start.", "open": "mods" },
     { "id": "logs", "label": "Logs", "help": "The last run's log and any crash reports.", "open": "logs" }
   ]
 }

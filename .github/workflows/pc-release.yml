@@ -71,9 +71,20 @@ jobs:
           echo "$sha  $sdl" | sha256sum -c -
           pacman --noconfirm -U --needed --assume-installed mingw-w64-i686-vulkan "$sdl"
 
+      # zlib is linked statically into the mod importer. Pin it like SDL2 so a
+      # rebuilt release archive cannot change its code under the same tag.
+      - name: Install the pinned i686 zlib
+        run: |
+          set -e
+          zlib=mingw-w64-i686-zlib-1.3.2-2-any.pkg.tar.zst
+          sha=03d1f7030adc892eb1ee8434f7201847093ff69b8ad9ff77a650d6dfae72083a
+          curl -fsSLO "https://mirror.msys2.org/mingw/mingw32/$zlib"
+          echo "$sha  $zlib" | sha256sum -c -
+          pacman --noconfirm -U --needed "$zlib"
+
       # What a rebuild has to match to reproduce the published hash: a different
-      # gcc, binutils or SDL2 produces different code. Recorded on the run page
-      # so the versions behind a release are never a matter of memory.
+      # gcc, binutils, SDL2 or zlib produces different code. Recorded on the run
+      # page so the versions behind a release are never a matter of memory.
       - name: Record the toolchain
         run: |
           set -e
@@ -83,6 +94,7 @@ jobs:
             gcc --version | head -1
             ld --version | head -1
             pacman -Q mingw-w64-i686-SDL2 2>/dev/null || true
+            pacman -Q mingw-w64-i686-zlib 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -122,6 +134,9 @@ jobs:
 
       - name: "Build Project: Mystery Machine"
         run: sh pc/tools/build.sh
+
+      - name: Run focused mod tests
+        run: ctest --test-dir build/pc --output-on-failure --no-tests=error
 
       # CI has no disc data to run the game with, and no GPU: the capture check
       # (pc/tools/captures.py) is a local pre-release step, run by package.py

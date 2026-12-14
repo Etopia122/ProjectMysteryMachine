@@ -1,11 +1,16 @@
 // GameCube memory card (CARD API) on PC.
-// Slot A is a 251-block card kept as a folder next to the executable
+// Slot A is a 251-block card kept as a folder in the save root
 // (save/cardA): each card file is <name>.dat, its CARDStat lives in
 // <name>.stat, and dir.txt maps file numbers to names (one per line, empty
 // lines are free entries) so numbers stay stable like on a real card.
+// The root is save/ beside the executable by default. --save-dir or
+// PC_SAVE_DIR moves it, [game] save_dir does too, and a game with mods on
+// uses <root>/mods by default so regular saves stay untouched.
 // Slot B has no card. Asynchronous calls finish at once; their callback runs
 // as an interrupt, like the hardware's completion.
 #include "pc_platform.h"
+#include "pc_mods.h"
+#include "mod_lib.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,18 +80,53 @@ struct Card
 
 Card s_cards[2];
 
-std::string card_dir()
+bool absolute_path(const std::string& p)
+{
+    return !p.empty() && (p[0] == '/' || p[0] == '\\' || (p.size() > 1 && p[1] == ':'));
+}
+
+void make_dirs(const std::string& path)
+{
+    for (size_t i = 1; i < path.size(); i++)
+    {
+        if (path[i] == '/' || path[i] == '\\')
+        {
+            std::string part = path.substr(0, i);
+            if (!part.empty() && part.back() != ':')
+            {
+                pc_mkdir(part.c_str());
+            }
+        }
+    }
+    pc_mkdir(path.c_str());
+}
+
+std::string save_root()
+{
+    // --save-dir sets PC_SAVE_DIR; the env keeps test runs' saves apart too.
+    const char* other = getenv("PC_SAVE_DIR");
+    const char* set = pc_setting_str("game.save_dir", NULL);
+    std::string root = other && *other ? other : (set && *set ? set : "save");
+    bool separate = pc_setting_int("game.separate_mod_saves", 1) != 0;
+    const char* sub = pc_setting_str("game.mod_saves", "mods");
+    root = mod_save_root(root, separate && pc_mods_active(), separate, sub ? sub : "");
+    if (!absolute_path(root))
+    {
+        root = std::string(pc_base_path()) + root;
+    }
+    return root;
+}
+
+const std::string& card_dir()
 {
     static std::string dir;
     if (dir.empty())
     {
-        // PC_SAVE_DIR=<name> (under the base path) keeps test runs' saves apart
-        // from the player's.
-        const char* other = getenv("PC_SAVE_DIR");
-        dir = std::string(pc_base_path()) + (other && *other ? other : "save");
-        pc_mkdir(dir.c_str());
+        dir = save_root();
+        make_dirs(dir);
         dir += "/cardA";
         pc_mkdir(dir.c_str());
+        pc_log("[card] saves in %s", dir.c_str());
     }
     return dir;
 }
@@ -197,6 +237,12 @@ long finish(long chan, long result, CARDCallback cb)
 } // namespace
 
 extern "C" {
+
+// The folder the card lives in (tests and tools use this to check saves).
+const char* pc_card_save_dir()
+{
+    return card_dir().c_str();
+}
 
 // The ports' own settings for each save slot, beside the saves (the game's
 // save data stays as it is): port_flags.txt, one number per slot.

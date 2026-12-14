@@ -151,7 +151,7 @@ F3 shows Scooby's position.
 
 Third-party software
 --------------------
-SDL2 (zlib licence), libwinpthread (mingw-w64 runtime, MIT licence), FFmpeg
+SDL2 and zlib (zlib licence), libwinpthread (mingw-w64 runtime, MIT licence), FFmpeg
 (LGPL 2.1 or later; only its Bink decoders, linked into scooby.exe) and Recomp
 Achievements with rcheevos and cJSON (MIT) - see the licences folder. FFmpeg's source:
 https://ffmpeg.org/releases/ffmpeg-8.1.1.tar.xz, built with
@@ -164,7 +164,7 @@ What this archive contains and under what terms:
 - The launcher and port tooling are project code, released under CC0 1.0 by
   their authors. The decompiled game code they are built from is not ours to
   license: it stays the copyright of the game's owners.
-- SDL2, libwinpthread, FFmpeg and Recomp Achievements (with rcheevos and
+- SDL2, zlib, libwinpthread, FFmpeg and Recomp Achievements (with rcheevos and
   cJSON) keep their own licences (see above); their texts are in the licences
   folder.
 - The launcher's Scooby-Doo badge, Mystery Machine van and file icon are
@@ -220,6 +220,13 @@ def winpthread_license():
     return msys_file('share', 'licenses', 'winpthreads', 'COPYING')
 
 
+def zlib_license():
+    found = msys_file('share', 'licenses', 'zlib', 'LICENSE')
+    if not found:
+        raise SystemExit('zlib licence not found; install the %s zlib package' % MSYS_PREFIX[ARCH])
+    return found
+
+
 def ffmpeg_source():
     # Only the licence texts come from here, and they are the same release in
     # either tree; prefer the one this architecture was built against.
@@ -270,6 +277,8 @@ while todo:
 readme = README.replace('{BUILD}', '%s (%s-bit)' % (ARCH, 32 if ARCH == 'x86' else 64))
 (OUT / 'README.txt').write_text(readme.replace('\n', '\r\n'), encoding='utf-8', newline='')
 shutil.copy2(sdl_license(), OUT / 'licences' / 'SDL2.txt')
+# The mod importer uses zlib (static), so its licence travels with the archive.
+shutil.copy2(zlib_license(), OUT / 'licences' / 'zlib.txt')
 wp = winpthread_license()
 if wp and (OUT / 'libwinpthread-1.dll').exists():
     shutil.copy2(wp, OUT / 'licences' / 'libwinpthread.txt')

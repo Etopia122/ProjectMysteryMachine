@@ -137,6 +137,10 @@ enum { PC_SAVE_FLAG_WARP = 1 };
 int pc_save_flags_get(int slot);
 void pc_save_flags_set(int slot, int value);
 
+// The folder this run's memory card lives in (save/cardA, or save/mods/cardA
+// with mods on). Created on the first call.
+const char* pc_card_save_dir(void);
+
 // Milliseconds since the program started.
 unsigned int pc_ticks_ms(void);
 

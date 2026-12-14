@@ -62,6 +62,19 @@ in the PC release archive. Releases are built by
 `.github/workflows/pc-release.yml` when a `v*` tag is pushed (it opens a draft
 release with the archive and its checksum).
 
+Mods
+====
+
+The PC port loads data mods from a `mods` folder beside the programs: a zip
+with `mod.ini` at the top and the game's files under `data/`. The launcher's
+**Mods** page imports, turns on/off and removes them, and the game also
+imports zips that RecompLauncher's **Mods** action puts in the folder. Old
+100 Frights archives (`files/...` or the disc root) are detected and converted
+on import; `pc/tools/convert_mods.py` converts a whole library. With mods on,
+saves go to `save/mods` by default, so regular saves stay untouched. Mods
+change data files only; code mods are not supported yet. The format, converter
+and the engine-modding plan are in [`docs/modding/`](docs/modding/).
+
 Releases
 ========
 
@@ -209,8 +222,9 @@ What is licensed, and what is not:
   It is derived from the retail game, remains the copyright of its owners, and
   is included only so the matching binary can be built and studied. It is not
   covered by the CC0 licence above.
-- **Third-party software**: SDL2 (zlib licence), libwinpthread (mingw-w64, MIT),
-  FFmpeg (LGPL 2.1 or later; only its Bink decoders, linked into `scooby.exe`)
+- **Third-party software**: SDL2 and zlib (zlib licence), libwinpthread
+  (mingw-w64, MIT), FFmpeg (LGPL 2.1 or later; only its Bink decoders, linked
+  into `scooby.exe`)
   and Recomp Achievements (Recomp Achievements License 1.0, with rcheevos and
   cJSON under MIT; `pc/third_party/rl-achievements`). The PC release archive
   ships their licence texts in `licences/`, together with the FFmpeg source it

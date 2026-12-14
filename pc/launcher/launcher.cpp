@@ -22,7 +22,10 @@
 
 #include <SDL.h>
 
+#include "mod_lib.h"
+
 #include <algorithm>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <vector>
@@ -535,12 +538,17 @@ static DWORD WINAPI extract_thread(void* param)
 enum
 {
     ID_NAV_GAME = 100,
+    ID_NAV_MODS,
     ID_NAV_DISPLAY,
     ID_NAV_GRAPHICS,
     ID_NAV_CONTROLS,
     ID_NAV_LAUNCH,
     // Game files
     ID_GAME_INFO, ID_ISO_LABEL, ID_ISO_PATH, ID_ISO_BROWSE, ID_EXTRACT, ID_PROGRESS, ID_GAME_STATUS, ID_GAME_FOLDER, ID_SKIP_LOGOS, ID_GAME_NOTE, ID_LOGS,
+    // Mods
+    ID_MOD_INFO, ID_MOD_LIST, ID_MOD_IMPORT, ID_MOD_TOGGLE, ID_MOD_REMOVE, ID_MOD_FOLDER, ID_MOD_REFRESH,
+    ID_MOD_PATH, ID_MOD_FOLDER_CHANGE, ID_MOD_SAVE_TITLE, ID_MOD_SAVE_PATH, ID_MOD_SAVE_BROWSE,
+    ID_MOD_SAVE_DEFAULT, ID_MOD_SEPARATE_SAVES, ID_MOD_NOTE,
     // Display
     ID_RES_LABEL, ID_RES, ID_MODE_LABEL, ID_MODE, ID_ASPECT_LABEL, ID_ASPECT, ID_VSYNC, ID_MSAA_LABEL, ID_MSAA,
     ID_DISPLAY_NOTE, ID_HUD_LABEL, ID_HUD,
@@ -556,10 +564,10 @@ enum
     ID_STATUS, ID_SAVE, ID_PLAY,
 };
 
-enum { PAGE_GAME, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_LAUNCH, PAGE_COUNT };
+enum { PAGE_GAME, PAGE_MODS, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_LAUNCH, PAGE_COUNT };
 
-static const int kNavIds[PAGE_COUNT] = { ID_NAV_GAME, ID_NAV_DISPLAY, ID_NAV_GRAPHICS, ID_NAV_CONTROLS,
-                                         ID_NAV_LAUNCH };
+static const int kNavIds[PAGE_COUNT] = { ID_NAV_GAME, ID_NAV_MODS, ID_NAV_DISPLAY, ID_NAV_GRAPHICS,
+                                         ID_NAV_CONTROLS, ID_NAV_LAUNCH };
 
 struct Control
 {
@@ -574,6 +582,11 @@ static int s_dpi = 96;
 static std::vector<Control> s_controls;
 static Ini s_ini;
 static std::wstring s_dir, s_iniPath;
+static std::wstring s_modsDir, s_saveRoot;      // resolved for this run
+static std::wstring s_mods_arg, s_save_arg;    // --mods / --save-dir, if given
+static bool s_modsChanged, s_saveChanged;      // set by the page's Change/Default buttons
+static std::vector<ModInfo> s_mods;
+static bool s_modsBusy;
 static bool s_extracting;
 static std::vector<std::pair<int, int>> s_resolutions;
 static int s_page = PAGE_GAME;
@@ -696,6 +709,309 @@ static void open_log_folder()
     }
 }
 
+// ---------------------------------------------------------------- mods page
+static std::wstring utf8(const std::string& s)
+{
+    if (s.empty())
+    {
+        return std::wstring();
+    }
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), (int)s.size(), NULL, 0);
+    UINT cp = CP_UTF8;
+    DWORD flags = MB_ERR_INVALID_CHARS;
+    if (n <= 0)
+    {
+        cp = CP_ACP;
+        flags = 0;
+        n = MultiByteToWideChar(cp, flags, s.c_str(), (int)s.size(), NULL, 0);
+    }
+    std::wstring w(n, 0);
+    if (n > 0)
+    {
+        MultiByteToWideChar(cp, flags, s.c_str(), (int)s.size(), &w[0], n);
+    }
+    return w;
+}
+
+static bool absolute_path(const std::wstring& p)
+{
+    return !p.empty() && (p[0] == L'/' || p[0] == L'\\' || (p.size() > 1 && p[1] == L':'));
+}
+
+// A path from a setting or an option: relative ones are beside the program.
+static std::wstring resolve_dir(const std::wstring& p)
+{
+    std::wstring v = p;
+    if (!v.empty() && !absolute_path(v))
+    {
+        v = s_dir + v;
+    }
+    while (v.size() > 3 && (v.back() == L'\\' || v.back() == L'/'))
+    {
+        v.pop_back();
+    }
+    return v;
+}
+
+// The value written to scooby.ini: relative while the folder is beside the
+// program, so moving the install keeps working.
+static std::string ini_path(const std::wstring& path)
+{
+    if (path.size() > s_dir.size() && !_wcsnicmp(path.c_str(), s_dir.c_str(), s_dir.size()))
+    {
+        std::wstring rel = path.substr(s_dir.size());
+        while (!rel.empty() && (rel[0] == L'\\' || rel[0] == L'/'))
+        {
+            rel = rel.substr(1);
+        }
+        return narrow(rel);
+    }
+    return narrow(path);
+}
+
+static void refresh_save_labels()
+{
+    set_text(ID_MOD_SAVE_PATH, s_saveRoot);
+}
+
+static int selected_mod()
+{
+    HWND lv = item(ID_MOD_LIST);
+    return lv ? ListView_GetNextItem(lv, -1, LVNI_SELECTED) : -1;
+}
+
+static void update_mod_buttons()
+{
+    bool has = selected_mod() >= 0 && selected_mod() < (int)s_mods.size();
+    EnableWindow(item(ID_MOD_TOGGLE), has && !s_modsBusy);
+    EnableWindow(item(ID_MOD_REMOVE), has && !s_modsBusy);
+    EnableWindow(item(ID_MOD_IMPORT), !s_modsBusy);
+    EnableWindow(item(ID_MOD_FOLDER_CHANGE), !s_modsBusy);
+    EnableWindow(item(ID_PLAY), !s_modsBusy);
+}
+
+static int zip_count()
+{
+    int n = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(mod_join(s_modsDir, L"*.zip").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return 0;
+    }
+    do
+    {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != L'.')
+        {
+            n++;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
+
+static void refresh_mods()
+{
+    s_mods = mod_scan(s_modsDir);
+    HWND lv = item(ID_MOD_LIST);
+    if (!lv)
+    {
+        return;
+    }
+    ListView_DeleteAllItems(lv);
+    for (size_t i = 0; i < s_mods.size(); i++)
+    {
+        std::wstring name = utf8(s_mods[i].name), version = utf8(s_mods[i].version);
+        std::wstring state = s_mods[i].supported ? (s_mods[i].enabled ? L"On" : L"Off")
+                                                    : L"Unsupported";
+        wchar_t files[32];
+        swprintf(files, 32, L"%d", s_mods[i].files);
+        LVITEMW it = {};
+        it.mask = LVIF_TEXT;
+        it.iItem = (int)i;
+        it.pszText = (LPWSTR)name.c_str();
+        ListView_InsertItem(lv, &it);
+        ListView_SetItemText(lv, (int)i, 1, (LPWSTR)(version.empty() ? L"-" : version.c_str()));
+        ListView_SetItemText(lv, (int)i, 2, (LPWSTR)state.c_str());
+        ListView_SetItemText(lv, (int)i, 3, files);
+    }
+    set_text(ID_MOD_PATH, L"Mods folder: " + s_modsDir);
+    int zips = zip_count();
+    wchar_t summary[160];
+    if (zips)
+    {
+        swprintf(summary, 160, L"%d mod(s) installed. %d .zip file(s) here; new or changed zips import on Play.",
+                 (int)s_mods.size(), zips);
+    }
+    else
+    {
+        swprintf(summary, 160, L"%d mod(s) installed.", (int)s_mods.size());
+    }
+    status(summary);
+    update_mod_buttons();
+}
+
+static void open_mods_folder()
+{
+    mod_make_dirs(s_modsDir);
+    if ((INT_PTR)ShellExecuteW(s_main, L"open", s_modsDir.c_str(), NULL, NULL, SW_SHOWNORMAL) <= 32)
+    {
+        MessageBoxW(s_main, (L"Can't open " + s_modsDir + L".").c_str(), L"Mods", MB_ICONERROR);
+    }
+}
+
+static void choose_mods_folder()
+{
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = s_main;
+    bi.lpszTitle = L"Choose the mods folder (each mod is a folder or a .zip)";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl)
+    {
+        return;
+    }
+    wchar_t path[MAX_PATH];
+    if (SHGetPathFromIDListW(pidl, path))
+    {
+        s_modsDir = path;
+        while (s_modsDir.size() > 3 && (s_modsDir.back() == L'\\' || s_modsDir.back() == L'/'))
+        {
+            s_modsDir.pop_back();
+        }
+        s_modsChanged = true;
+        refresh_mods();
+    }
+    CoTaskMemFree(pidl);
+}
+
+static void toggle_selected_mod()
+{
+    int row = selected_mod();
+    if (row < 0 || row >= (int)s_mods.size())
+    {
+        return;
+    }
+    if (!mod_set_enabled(s_mods[row].folder, !s_mods[row].enabled))
+    {
+        MessageBoxW(s_main, L"Can't change this mod's switch. Is its folder read-only?", L"Mods",
+                    MB_ICONWARNING);
+    }
+    refresh_mods();
+}
+
+static void remove_selected_mod()
+{
+    int row = selected_mod();
+    if (row < 0 || row >= (int)s_mods.size())
+    {
+        return;
+    }
+    std::wstring name = utf8(s_mods[row].name);
+    if (MessageBoxW(s_main, (L"Remove \"" + name + L"\" and its files? The game's own files are not "
+                                        L"changed.").c_str(), L"Remove mod",
+                    MB_YESNO | MB_ICONQUESTION) != IDYES)
+    {
+        return;
+    }
+    if (!mod_remove(s_mods[row].folder))
+    {
+        MessageBoxW(s_main, L"Can't remove this mod's folder. Close anything using it and try again.",
+                    L"Mods", MB_ICONWARNING);
+    }
+    refresh_mods();
+}
+
+static void choose_save_folder()
+{
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = s_main;
+    bi.lpszTitle = L"Choose where the game keeps saves (the save folder, not the card inside it)";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl)
+    {
+        return;
+    }
+    wchar_t path[MAX_PATH];
+    if (SHGetPathFromIDListW(pidl, path))
+    {
+        s_saveRoot = path;
+        while (s_saveRoot.size() > 3 && (s_saveRoot.back() == L'\\' || s_saveRoot.back() == L'/'))
+        {
+            s_saveRoot.pop_back();
+        }
+        s_saveChanged = true;
+        refresh_save_labels();
+    }
+    CoTaskMemFree(pidl);
+}
+
+enum { WM_MOD_IMPORT_DONE = WM_APP + 3 };
+
+struct ImportResult
+{
+    std::wstring error, folder, zip, mods;
+};
+
+struct ImportJob
+{
+    std::wstring zip, mods;
+    HWND notify;
+};
+
+static DWORD WINAPI import_thread(void* param)
+{
+    ImportJob* job = (ImportJob*)param;
+    ImportResult* result = new ImportResult;
+    result->zip = job->zip;
+    result->mods = job->mods;
+    result->error = mod_import_zip(job->zip, job->mods, true, &result->folder);
+    PostMessageW(job->notify, WM_MOD_IMPORT_DONE, 0, (LPARAM)result);
+    delete job;
+    return 0;
+}
+
+static void import_mod_dialog()
+{
+    if (s_modsBusy)
+    {
+        return;
+    }
+    wchar_t file[MAX_PATH] = L"";
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = s_main;
+    ofn.lpstrFilter = L"Mod archives (*.zip)\0*.zip\0All files (*.*)\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Choose a mod .zip (mod.ini at the top, game files under data/)";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!GetOpenFileNameW(&ofn))
+    {
+        return;
+    }
+    s_modsBusy = true;
+    update_mod_buttons();
+    status(L"Importing the mod...");
+    ImportJob* job = new ImportJob;
+    job->zip = file;
+    job->mods = s_modsDir;
+    job->notify = s_main;
+    HANDLE t = CreateThread(NULL, 0, import_thread, job, 0, NULL);
+    if (t)
+    {
+        CloseHandle(t);
+    }
+    else
+    {
+        delete job;
+        s_modsBusy = false;
+        update_mod_buttons();
+        MessageBoxW(s_main, L"Can't start the mod import.", L"Mods", MB_ICONERROR);
+    }
+}
+
 static void show_page(int page)
 {
     if (page < 0 || page >= PAGE_COUNT)
@@ -725,7 +1041,8 @@ static int combo_get(int id) { return (int)SendMessageW(item(id), CB_GETCURSEL, 
 static void combo_set(int id, int i) { SendMessageW(item(id), CB_SETCURSEL, i, 0); }
 // Owner-drawn buttons do not keep BM_SETCHECK state, so the four toggles live
 // here. load_settings fills them and save_settings reads them.
-static bool s_checkVsync = true, s_checkSkipLogos, s_checkSwapSticks, s_checkDebugMenu;
+static bool s_checkVsync = true, s_checkSkipLogos, s_checkSwapSticks, s_checkDebugMenu,
+            s_checkSeparateSaves = true;
 
 static bool& check_state(int id)
 {
@@ -735,6 +1052,7 @@ static bool& check_state(int id)
     case ID_SKIP_LOGOS: return s_checkSkipLogos;
     case ID_SWAP_STICKS: return s_checkSwapSticks;
     case ID_DEBUG_MENU: return s_checkDebugMenu;
+    case ID_MOD_SEPARATE_SAVES: return s_checkSeparateSaves;
     }
     static bool unused;
     return unused;
@@ -750,7 +1068,8 @@ static void check_set(int id, bool on)
 // ---------------------------------------------------------------- theme drawing
 static bool is_checkbox_id(int id)
 {
-    return id == ID_VSYNC || id == ID_SKIP_LOGOS || id == ID_SWAP_STICKS || id == ID_DEBUG_MENU;
+    return id == ID_VSYNC || id == ID_SKIP_LOGOS || id == ID_SWAP_STICKS || id == ID_DEBUG_MENU ||
+           id == ID_MOD_SEPARATE_SAVES;
 }
 
 static bool is_slider_id(int id)
@@ -761,7 +1080,8 @@ static bool is_slider_id(int id)
 static bool is_note_id(int id)
 {
     return id == ID_GAME_INFO || id == ID_GAME_NOTE || id == ID_GAME_STATUS || id == ID_DISPLAY_NOTE ||
-           id == ID_GRAPHICS_NOTE || id == ID_CAPTURE || id == ID_LAUNCH_NOTE;
+           id == ID_GRAPHICS_NOTE || id == ID_CAPTURE || id == ID_LAUNCH_NOTE || id == ID_MOD_INFO ||
+           id == ID_MOD_NOTE;
 }
 
 static void fill_round(HDC dc, RECT r, int radius, COLORREF fill, COLORREF border)
@@ -1028,6 +1348,14 @@ static void draw_nav_icon(HDC dc, int page, int x, int y, COLORREF color)
         Ellipse(dc, x + 1, y + 1, x + 19, y + 19);
         Ellipse(dc, x + 7, y + 7, x + 13, y + 13);
         break;
+    case PAGE_MODS:
+        SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, x + 1, y + 1, x + 10, y + 10, 2, 2);
+        RoundRect(dc, x + 11, y + 1, x + 19, y + 10, 2, 2);
+        RoundRect(dc, x + 1, y + 11, x + 10, y + 19, 2, 2);
+        draw_line(dc, x + 15, y + 14, x + 15, y + 19, color, 2);
+        draw_line(dc, x + 12, y + 16, x + 18, y + 16, color, 2);
+        break;
     case PAGE_DISPLAY:
         SelectObject(dc, GetStockObject(NULL_BRUSH));
         RoundRect(dc, x + 1, y + 2, x + 19, y + 15, 2, 2);
@@ -1151,15 +1479,17 @@ static void draw_background(HDC dc, int w, int h)
 
     static const wchar_t* kickers[PAGE_COUNT] = {
         L"CASE FILE 01   /   THE MISSING DISC",
-        L"CASE FILE 02   /   SCREEN SETUP",
-        L"CASE FILE 03   /   LOOK & FEEL",
-        L"CASE FILE 04   /   GHOST-PROOF CONTROLS",
-        L"CASE FILE 05   /   DETECTIVE'S TOOLKIT",
+        L"CASE FILE 02   /   MODS & SAVES",
+        L"CASE FILE 03   /   SCREEN SETUP",
+        L"CASE FILE 04   /   LOOK & FEEL",
+        L"CASE FILE 05   /   GHOST-PROOF CONTROLS",
+        L"CASE FILE 06   /   DETECTIVE'S TOOLKIT",
     };
-    static const wchar_t* titles[PAGE_COUNT] = { L"Game files", L"Display", L"Graphics", L"Controls",
-                                                 L"Launch options" };
+    static const wchar_t* titles[PAGE_COUNT] = { L"Game files", L"Mods", L"Display", L"Graphics",
+                                                 L"Controls", L"Launch options" };
     static const wchar_t* subtitles[PAGE_COUNT] = {
         L"Bring your own disc. The launcher takes it from there.",
+        L"Add texture and data mods, and keep your saves safe.",
         L"Make the mystery look its best on your screen.",
         L"Dial in the fog, shadows and frame rate.",
         L"Pick up every clue with your keyboard or controller.",
@@ -1873,6 +2203,23 @@ static void load_settings()
     check_set(ID_SWAP_STICKS, s_ini.get("controller", "sticks", "normal") == "swapped");
     check_set(ID_DEBUG_MENU, s_ini.get("debug", "menu", "0") == "1");
     set_text(ID_LAUNCH, widen(s_ini.get("launch", "options", "")));
+    // Mods and saves: --mods and --save-dir (shared with scooby.exe) win for
+    // this run; otherwise scooby.ini has the last word.
+    std::wstring mods = s_mods_arg;
+    if (mods.empty())
+    {
+        mods = widen(s_ini.get("game", "mods", ""));
+    }
+    s_modsDir = resolve_dir(mods.empty() ? std::wstring(L"mods") : mods);
+    std::wstring save = s_save_arg;
+    if (save.empty())
+    {
+        save = widen(s_ini.get("game", "save_dir", ""));
+    }
+    s_saveRoot = resolve_dir(save.empty() ? std::wstring(L"save") : save);
+    check_set(ID_MOD_SEPARATE_SAVES, s_ini.get("game", "separate_mod_saves", "1") != "0");
+    refresh_save_labels();
+    refresh_mods();
     update_distance_labels();
     update_mode_dependent();
 }
@@ -1918,6 +2265,17 @@ static bool save_settings()
     std::wstring launch(GetWindowTextLengthW(item(ID_LAUNCH)) + 1, L'\0');
     GetWindowTextW(item(ID_LAUNCH), &launch[0], (int)launch.size());
     s_ini.set("launch", "options", trim(narrow(std::wstring(launch.c_str()))));
+    // A --mods/--save-dir override belongs to this run only, unless the player
+    // changed the path on the Mods page.
+    if (s_mods_arg.empty() || s_modsChanged)
+    {
+        s_ini.set("game", "mods", ini_path(s_modsDir));
+    }
+    if (s_save_arg.empty() || s_saveChanged)
+    {
+        s_ini.set("game", "save_dir", ini_path(s_saveRoot));
+    }
+    s_ini.set("game", "separate_mod_saves", check_get(ID_MOD_SEPARATE_SAVES) ? "1" : "0");
     if (!s_ini.save(s_iniPath))
     {
         MessageBoxW(s_main, (L"Can't write " + s_iniPath + L". Is the folder read-only?").c_str(), L"Settings",
@@ -1983,6 +2341,10 @@ static bool is_variable_name(const std::wstring& name)
 
 static void play()
 {
+    if (s_modsBusy)
+    {
+        return;
+    }
     std::wstring d = find_game_dir();
     if (d.empty() || !is_game_dir(d))
     {
@@ -2010,7 +2372,10 @@ static void play()
         bool had;
     };
     std::vector<SavedVariable> saved;
-    std::wstring args;
+    mod_make_dirs(s_modsDir);
+    // The same two options recomplauncher.json passes, so every start finds
+    // the same mods and saves.
+    std::wstring args = L"--mods \"" + s_modsDir + L"\" --save-dir \"" + s_saveRoot + L"\"";
     for (const std::wstring& w : split_options(widen(s_ini.get("launch", "options", ""))))
     {
         size_t eq = w.find(L'=');
@@ -2025,10 +2390,7 @@ static void play()
         }
         else if (!w.empty())
         {
-            if (!args.empty())
-            {
-                args += L' ';
-            }
+            args += L' ';
             args += w.find(L' ') != std::wstring::npos ? L"\"" + w + L"\"" : w;
         }
     }
@@ -2058,8 +2420,8 @@ static void create_controls()
     const int CARD_RIGHT = L + W;
 
     // Sidebar: the case files, always visible.
-    static const wchar_t* navNames[PAGE_COUNT] = { L"Game files", L"Display", L"Graphics", L"Controls",
-                                                   L"Launch options" };
+    static const wchar_t* navNames[PAGE_COUNT] = { L"Game files", L"Mods", L"Display", L"Graphics",
+                                                   L"Controls", L"Launch options" };
     for (int i = 0; i < PAGE_COUNT; i++)
     {
         add(-1, kNavIds[i], L"BUTTON", navNames[i], WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
@@ -2094,6 +2456,55 @@ static void create_controls()
         L"Your disc image is only read locally. Nothing is uploaded, and the extracted files stay in data/ "
         L"beside the launcher.",
         0, L, T + 326, W, 40);
+
+    // Mods.
+    add(PAGE_MODS, ID_MOD_INFO, L"STATIC",
+        L"A mod is a .zip with mod.ini at the top and the game files it changes under data/, at the same "
+        L"paths as the extracted disc (for example data/boot.HIP). The launcher unpacks it into the mods "
+        L"folder; when two mods change one file, the one further down this list (a later name) wins.",
+        0, L, T, W, 56);
+    HWND mods = add(PAGE_MODS, ID_MOD_LIST, WC_LISTVIEWW, L"",
+                    WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, L, T + 60, W, 180);
+    ListView_SetExtendedListViewStyle(mods, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
+    ListView_SetBkColor(mods, kField);
+    ListView_SetTextBkColor(mods, kField);
+    ListView_SetTextColor(mods, kInk);
+    const wchar_t* modCols[] = { L"Mod", L"Version", L"State", L"Files" };
+    const int modWidths[] = { 280, 110, 100, 84 };
+    for (int i = 0; i < 4; i++)
+    {
+        LVCOLUMNW c = {};
+        c.mask = LVCF_TEXT | LVCF_WIDTH;
+        c.pszText = (LPWSTR)modCols[i];
+        c.cx = px(modWidths[i]);
+        ListView_InsertColumn(mods, i, &c);
+    }
+    add(PAGE_MODS, ID_MOD_IMPORT, L"BUTTON", L"Import mod (.zip)...", WS_TABSTOP | BS_PUSHBUTTON,
+        L, T + 248, 150, 30);
+    add(PAGE_MODS, ID_MOD_TOGGLE, L"BUTTON", L"Turn on/off", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 158, T + 248, 112, 30);
+    add(PAGE_MODS, ID_MOD_REMOVE, L"BUTTON", L"Remove", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 278, T + 248, 90, 30);
+    add(PAGE_MODS, ID_MOD_FOLDER, L"BUTTON", L"Open mods folder", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 376, T + 248, 148, 30);
+    add(PAGE_MODS, ID_MOD_REFRESH, L"BUTTON", L"Refresh", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 532, T + 248, 72, 30);
+    add(PAGE_MODS, ID_MOD_PATH, L"STATIC", L"", SS_ENDELLIPSIS, L, T + 284, 470, 20);
+    add(PAGE_MODS, ID_MOD_FOLDER_CHANGE, L"BUTTON", L"Change...", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 478, T + 280, 126, 28);
+    add(PAGE_MODS, ID_MOD_SAVE_TITLE, L"STATIC", L"Save folder:", 0, L, T + 314, 160, 20);
+    add(PAGE_MODS, ID_MOD_SAVE_PATH, L"STATIC", L"", SS_PATHELLIPSIS, L + 112, T + 314, 330, 20);
+    add(PAGE_MODS, ID_MOD_SAVE_BROWSE, L"BUTTON", L"Change...", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 450, T + 310, 92, 28);
+    add(PAGE_MODS, ID_MOD_SAVE_DEFAULT, L"BUTTON", L"Default", WS_TABSTOP | BS_PUSHBUTTON,
+        L + 548, T + 310, 56, 28);
+    add(PAGE_MODS, ID_MOD_SEPARATE_SAVES, L"BUTTON",
+        L"Keep saves from modded games in a separate folder (a mods subfolder of the save folder)",
+        WS_TABSTOP | BS_AUTOCHECKBOX, L, T + 342, W, 24);
+    add(PAGE_MODS, ID_MOD_NOTE, L"STATIC",
+        L"Your regular saves stay in the save folder; modded games use its mods subfolder, so both sets "
+        L"stay apart. Mods change game files only: game code and cheats are not loaded from them.",
+        0, L, T + 370, W, 30);
 
     // Display.
     struct Row { int label; int combo; const wchar_t* text; };
@@ -2283,6 +2694,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             begin_capture(CAPTURE_SET_KEY);
         }
+        if (nm->idFrom == ID_MOD_LIST && nm->code == LVN_ITEMCHANGED)
+        {
+            update_mod_buttons();
+        }
         return 0;
     }
     case WM_COMMAND:
@@ -2348,6 +2763,22 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             InvalidateRect(item(ID_SWAP_STICKS), NULL, TRUE);
             refresh_binds();
             break;
+        case ID_MOD_IMPORT: import_mod_dialog(); break;
+        case ID_MOD_TOGGLE: toggle_selected_mod(); break;
+        case ID_MOD_REMOVE: remove_selected_mod(); break;
+        case ID_MOD_FOLDER: open_mods_folder(); break;
+        case ID_MOD_FOLDER_CHANGE: choose_mods_folder(); break;
+        case ID_MOD_REFRESH: refresh_mods(); break;
+        case ID_MOD_SAVE_BROWSE: choose_save_folder(); break;
+        case ID_MOD_SAVE_DEFAULT:
+            s_saveRoot = resolve_dir(L"save");
+            s_saveChanged = true;
+            refresh_save_labels();
+            break;
+        case ID_MOD_SEPARATE_SAVES:
+            check_set(ID_MOD_SEPARATE_SAVES, !check_get(ID_MOD_SEPARATE_SAVES));
+            InvalidateRect(item(ID_MOD_SEPARATE_SAVES), NULL, TRUE);
+            break;
         case ID_SAVE: save_settings(); break;
         case ID_PLAY: play(); break;
         }
@@ -2396,10 +2827,33 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         delete err;
         return 0;
     }
+    case WM_MOD_IMPORT_DONE:
+    {
+        ImportResult* result = (ImportResult*)lp;
+        s_modsBusy = false;
+        refresh_mods();
+        if (result->error.empty())
+        {
+            mod_mark_imported(result->zip, result->mods, result->folder);
+            status(L"Mod imported.");
+        }
+        else
+        {
+            status(L"The mod was not imported.");
+            MessageBoxW(hwnd, result->error.c_str(), L"Import mod", MB_ICONWARNING);
+        }
+        delete result;
+        return 0;
+    }
     case WM_CLOSE:
         if (s_extracting &&
             MessageBoxW(hwnd, L"The game's files are still being extracted. Stop and quit?", L"Quit",
                         MB_YESNO | MB_ICONQUESTION) != IDYES)
+        {
+            return 0;
+        }
+        if (s_modsBusy && MessageBoxW(hwnd, L"A mod is still being imported. Quit?", L"Quit",
+                                      MB_YESNO | MB_ICONQUESTION) != IDYES)
         {
             return 0;
         }
@@ -2457,9 +2911,58 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
 {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    s_dir = exe_dir();
+    s_iniPath = s_dir + L"scooby.ini";
     if (argv && argc >= 3 && !wcscmp(argv[1], L"--extract"))
     {
         return extract_command(argc, argv);
+    }
+    // The same options scooby.exe takes, so a script (or RecompLauncher) can
+    // point both programs at one mods folder and one save folder.
+    std::wstring importZip;
+    int pageArg = -1;
+    for (int i = 1; argv && i < argc; i++)
+    {
+        if (!wcscmp(argv[i], L"--mods") && i + 1 < argc)
+        {
+            s_mods_arg = argv[++i];
+        }
+        else if (!wcscmp(argv[i], L"--save-dir") && i + 1 < argc)
+        {
+            s_save_arg = argv[++i];
+        }
+        else if (!wcscmp(argv[i], L"--import-mod") && i + 1 < argc)
+        {
+            importZip = argv[++i];
+        }
+        else if (!wcscmp(argv[i], L"--page") && i + 1 < argc)
+        {
+            pageArg = _wtoi(argv[++i]);
+        }
+    }
+    if (!importZip.empty())
+    {
+        // A windowless import for scripts and setup: no disc or window needed.
+        prepare_console();
+        s_ini.load(s_iniPath);
+        std::wstring mods = s_mods_arg;
+        if (mods.empty())
+        {
+            mods = widen(s_ini.get("game", "mods", ""));
+        }
+        std::wstring dir = resolve_dir(mods.empty() ? std::wstring(L"mods") : mods);
+        std::wstring out;
+        std::wstring err = mod_import_zip(importZip, dir, true, &out);
+        if (err.empty())
+        {
+            mod_mark_imported(importZip, dir, out);
+            printf("imported %s\n", narrow(out).c_str());
+            fflush(stdout);
+            return 0;
+        }
+        printf("error: %s\n", narrow(err).c_str());
+        fflush(stdout);
+        return 1;
     }
     SetProcessDPIAware();
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_TAB_CLASSES | ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES |
@@ -2470,8 +2973,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_Init(SDL_INIT_GAMECONTROLLER);
 
-    s_dir = exe_dir();
-    s_iniPath = s_dir + L"scooby.ini";
     HDC dc = GetDC(NULL);
     s_dpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(NULL, dc);
@@ -2508,9 +3009,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     update_game_status();
     // The first page: the game files until there are some (--page <n> picks one).
     int page = is_game_dir(find_game_dir()) ? PAGE_DISPLAY : PAGE_GAME;
-    if (argv && argc >= 3 && !wcscmp(argv[1], L"--page"))
+    if (pageArg >= 0)
     {
-        page = _wtoi(argv[2]) % PAGE_COUNT;
+        page = pageArg % PAGE_COUNT;
     }
     show_page(page);
     if (!file_exists(s_dir + L"scooby.exe"))

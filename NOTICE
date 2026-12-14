@@ -64,7 +64,7 @@ Software licences
 
   - Project code and tooling (pc/, n3ds/, tools/ and the decompilation
     template): CC0 1.0 Universal, see LICENSE.
-  - SDL2: zlib licence.
+  - SDL2 and zlib: zlib licence.
   - libwinpthread: MIT licence (mingw-w64 runtime).
   - FFmpeg: LGPL 2.1 or later, Bink decoders only.
   - Recomp Achievements (pc/third_party/rl-achievements), with rcheevos and

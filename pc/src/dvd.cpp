@@ -3,11 +3,13 @@
 // Synchronous reads happen immediately; asynchronous ones are read at once but
 // complete (state + callback) on the interrupt thread, like a real drive.
 #include "pc_platform.h"
+#include "pc_mods.h"
 
 
 #include <algorithm>
 #include <ctype.h>
 #include <dirent.h>
+#include <map>
 #include <mutex>
 #include <stdarg.h>
 #include <stdio.h>
@@ -202,7 +204,44 @@ static void ensure_ready()
         return;
     }
     s_ready = true;
+    pc_mods_init();
     scan(pc_data_dir(), "");
+    // Enabled mods replace or add files under data/. The scan above is the
+    // base game; a mod's file at the same relative path takes its place.
+    const std::vector<ModOverlayFile>& mods = pc_mod_overlay();
+    if (!mods.empty())
+    {
+        std::map<std::string, size_t> byKey;
+        for (size_t i = 0; i < s_entries.size(); i++)
+        {
+            byKey[s_entries[i].key] = i;
+        }
+        int replaced = 0, added = 0;
+        for (const ModOverlayFile& f : mods)
+        {
+            auto it = byKey.find(f.key);
+            if (it != byKey.end())
+            {
+                Entry& e = s_entries[it->second];
+                e.path = f.path;
+                e.size = SIZE_UNKNOWN;
+                e.fp = NULL;
+                replaced++;
+            }
+            else
+            {
+                Entry e;
+                e.key = f.key;
+                e.path = f.path;
+                e.size = SIZE_UNKNOWN;
+                e.fp = NULL;
+                byKey[e.key] = s_entries.size();
+                s_entries.push_back(e);
+                added++;
+            }
+        }
+        pc_log("[mods] %d file(s) replace the game's, %d are new", replaced, added);
+    }
     if (s_entries.empty())
     {
         pc_log("[dvd] no game files found in '%s' (extract your disc with pc/tools/extract_disc.py "
