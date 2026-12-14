@@ -74,7 +74,8 @@ def nm(*args):
 # is scanned too because an older configure leaves objects there.
 defined, undefined = set(), set()
 pc_dirs = [BUILD / 'CMakeFiles' / name for name in ('scooby_pc.dir', 'scooby.dir')]
-objs = [p for p in (BUILD / 'libscoobygame.a', BUILD / 'rl-achievements' / 'librl_achievements.a')
+objs = [p for p in (BUILD / 'libscoobygame.a', BUILD / 'libmod_lib.a',
+                    BUILD / 'rl-achievements' / 'librl_achievements.a')
         if p.exists()]
 objs += [p for d in pc_dirs for p in d.rglob('*.obj') if 'stubs_gen' not in p.name]
 for o in objs:
