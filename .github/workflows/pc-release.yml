@@ -35,11 +35,11 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW32
-          # The runner's MSYS2 is recent enough that a full -Syu every release
-          # only adds time and flakiness; the package cache keeps re-runs fast.
-          update: false
-          # A corrupted package cache makes gcc start but fail to run cc1.
-          # Download the toolchain fresh so a bad cache cannot break a release.
+          # Keep the runtime in step with the current package repo: an older
+          # base runtime can start gcc but fail when the driver runs cc1.
+          update: true
+          # Download the toolchain fresh so a bad package cache cannot break a
+          # release.
           cache: false
           # SDL2's dependencies that the 32-bit repo still has; SDL2 itself is
           # pinned in a later step. Keep this scalar to package names only:
