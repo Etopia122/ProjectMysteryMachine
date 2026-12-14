@@ -183,7 +183,7 @@ if(BUILD_TESTING)
 
     # The game's real import and card code, with the platform parts stubbed.
     # Each phase runs in a child process, like the next start of the game.
-    add_executable(mod_integration_tests tests/mod_integration.cpp src/mods.cpp src/card.cpp)
+    add_executable(mod_integration_tests tests/mod_integration.cpp src/args.cpp src/mods.cpp src/card.cpp)
     target_compile_options(mod_integration_tests PRIVATE -std=gnu++17)
     target_link_libraries(mod_integration_tests PRIVATE mod_lib)
     add_test(NAME mod_integration_tests COMMAND mod_integration_tests)

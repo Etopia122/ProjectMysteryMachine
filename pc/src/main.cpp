@@ -3,10 +3,10 @@
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <float.h>
 #include <windows.h>
 #include <thread>
+#include "pc_args.h"
 #include "pc_platform.h"
 #include "pc_mods.h"
 
@@ -387,28 +387,10 @@ extern "C" void pc_fptrap()
     _controlfp(_controlfp(0, 0) & ~_EM_INVALID, _MCW_EM);
 }
 
-// --mods <folder> and --save-dir <folder> are also what the launcher and
-// recomplauncher.json pass, so every way of starting the game agrees on the
-// mods folder and the save root.
-static void apply_args(int argc, char** argv)
-{
-    for (int i = 1; i < argc; i++)
-    {
-        if (!strcmp(argv[i], "--mods") && i + 1 < argc)
-        {
-            _putenv_s("PC_MODS_DIR", argv[++i]);
-        }
-        else if (!strcmp(argv[i], "--save-dir") && i + 1 < argc)
-        {
-            _putenv_s("PC_SAVE_DIR", argv[++i]);
-        }
-    }
-}
-
 int main(int argc, char** argv)
 {
     pc_log_init();
-    apply_args(argc, argv);
+    pc_apply_args(argc, argv);
     // Recomp Achievements: opens the launcher's channel if there is one.
     pc_achievements_init();
     SDL_SetMainReady();

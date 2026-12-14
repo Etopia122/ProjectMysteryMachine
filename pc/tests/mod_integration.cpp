@@ -5,6 +5,7 @@
 // write the marker, and choose the card folder. Both cache their first result,
 // so each phase runs in a child process, like the next start of the game.
 #include "mod_lib.h"
+#include "pc_args.h"
 #include "pc_mods.h"
 #include "pc_platform.h"
 #include "test_zip.h"
@@ -154,6 +155,12 @@ int run_card_write_child(const wchar_t* name, const fs::path& result)
     return run_child(std::wstring(L"--card-write ") + name, result);
 }
 
+int run_handoff_child(const fs::path& mods, const fs::path& save, const fs::path& result)
+{
+    std::wstring args = L"--handoff \"" + mods.wstring() + L"\" \"" + save.wstring() + L"\"";
+    return run_child(args, result);
+}
+
 void set_env(const char* name, const std::string& value) { _putenv_s(name, value.c_str()); }
 void clear_env(const char* name) { _putenv_s(name, ""); }
 
@@ -217,6 +224,53 @@ void test_auto_import()
     CHECK(read_text(result).find("files=2") != std::string::npos);
     CHECK(read_text(installed / "data" / "value.txt") == "two");
     CHECK(fs::exists(installed / "data" / "extra.bin"));
+}
+
+// The launcher and recomplauncher.json pass --mods and --save-dir. The game's
+// parser must turn them into the env vars the rest of the game reads.
+void test_arg_handoff()
+{
+    TestDir t;
+    fs::path work = t.path / "with space";
+    fs::create_directories(work);
+    fs::path mods = work / "handoff mods";
+    fs::create_directories(mods);
+    make_zip(mods / "handoff.zip",
+             {{"mod.ini", "[mod]\nname = Handoff\nid = handoff\nformat = 1\n", false},
+              {"data/handoff.txt", "HANDOFF", false}});
+    fs::path save = work / "handoff saves";
+    fs::path result = work / "handoff.txt";
+
+    set_env("TEST_BASE", work.string());
+    set_env("TEST_SEPARATE", "1");
+    clear_env("TEST_SAVE_SETTING");
+    clear_env("TEST_MOD_SUB");
+    clear_env("PC_MODS_DIR");
+    clear_env("PC_SAVE_DIR");
+
+    // The launcher passes both switches.
+    std::error_code ec;
+    fs::remove(result, ec);
+    CHECK(run_handoff_child(mods, save, result) == 0);
+    std::string report = read_text(result);
+    CHECK(report.find("files=1") != std::string::npos);
+    CHECK(fs::exists(mods / "Handoff" / "data" / "handoff.txt"));
+    CHECK(fs::exists(mods / ".zips" / "handoff.zip.done"));
+    fs::path card = trim(report.substr(0, report.find('\n')));
+    CHECK(same_path(card, save / "mods" / "cardA"));
+    CHECK(fs::is_directory(card));
+
+    // RecompLauncher passes only --mods; the saves stay under the base folder.
+    fs::path base = work / "base";
+    fs::create_directories(base);
+    set_env("TEST_BASE", base.string());
+    fs::remove(result, ec);
+    CHECK(run_handoff_child(mods, fs::path("-"), result) == 0);
+    report = read_text(result);
+    CHECK(report.find("files=1") != std::string::npos);
+    card = trim(report.substr(0, report.find('\n')));
+    CHECK(same_path(card, base / "save" / "mods" / "cardA"));
+    CHECK(fs::is_directory(card));
 }
 
 void make_mod(const fs::path& folder)
@@ -402,6 +456,26 @@ int main(int argc, char** argv)
         return write_result(argv[2], "active=" + std::to_string(pc_mods_active() ? 1 : 0) + "\nfiles=" +
                                          std::to_string(pc_mod_overlay().size()) + "\n");
     }
+    if (argc == 5 && !strcmp(argv[1], "--handoff"))
+    {
+        char prog[] = "scooby";
+        char mods_flag[] = "--mods";
+        char save_flag[] = "--save-dir";
+        if (!strcmp(argv[3], "-"))
+        {
+            char* args[] = {prog, mods_flag, argv[2], NULL};
+            pc_apply_args(3, args);
+        }
+        else
+        {
+            char* args[] = {prog, mods_flag, argv[2], save_flag, argv[3], NULL};
+            pc_apply_args(5, args);
+        }
+        pc_mods_init();
+        std::string text = std::string(pc_card_save_dir()) + "\nfiles=" +
+                           std::to_string(pc_mod_overlay().size()) + "\n";
+        return write_result(argv[4], text);
+    }
     if (argc == 4 && !strcmp(argv[1], "--card-write"))
     {
         CARDInit();
@@ -429,6 +503,7 @@ int main(int argc, char** argv)
     try
     {
         test_auto_import();
+        test_arg_handoff();
         test_card_saves();
     }
     catch (const std::exception& e)
