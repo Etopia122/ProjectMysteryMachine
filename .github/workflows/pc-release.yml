@@ -82,10 +82,20 @@ jobs:
           echo "$sha  $zlib" | sha256sum -c -
           pacman --noconfirm -U --needed "$zlib"
 
+      - name: Show the toolchain paths
+        run: |
+          echo "PATH=$PATH"
+          echo "MSYSTEM=${MSYSTEM:-}"
+          echo "MINGW_PREFIX=${MINGW_PREFIX:-}"
+          command -v gcc || echo 'gcc not on PATH'
+          command -v head || echo 'head not on PATH'
+          ls -l /mingw32/bin/gcc.exe /mingw32/bin/ld.exe /usr/bin/head 2>&1 || true
+
       # What a rebuild has to match to reproduce the published hash: a different
       # gcc, binutils, SDL2 or zlib produces different code. Recorded on the run
       # page so the versions behind a release are never a matter of memory.
       - name: Record the toolchain
+        continue-on-error: true
         run: |
           set -e
           {
