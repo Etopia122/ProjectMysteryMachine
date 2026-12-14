@@ -56,11 +56,6 @@ jobs:
             curl
             gnupg
 
-      # The MSYS2 shell does not always put the selected environment's bin on
-      # PATH; the toolchain record and build need gcc, ld, cmake and ninja.
-      - name: Put the MINGW32 toolchain on PATH
-        run: echo "/mingw32/bin" >> "$GITHUB_PATH"
-
       # MSYS2 dropped mingw-w64-i686-SDL2 in its 32-bit phase-out: the repo no
       # longer has it, but the mirror still serves the last package file, so pin
       # that. Its vulkan dependency is build-time only (SDL2 loads vulkan-1.dll
@@ -96,8 +91,8 @@ jobs:
           {
             echo '### Toolchain'
             echo '```'
-            gcc --version | head -1
-            ld --version | head -1
+            /mingw32/bin/gcc --version | head -1
+            /mingw32/bin/ld --version | head -1
             pacman -Q mingw-w64-i686-SDL2 2>/dev/null || true
             pacman -Q mingw-w64-i686-zlib 2>/dev/null || true
             echo '```'

@@ -14,7 +14,13 @@ case "${PC_ARCH:-x86}" in
     x64) ARCH=x64; MSYS_DIR=mingw64; BUILD=${PC_BUILD_DIR:-build/pc-x64}; ARCH_FLAGS=-DPC_EXPERIMENTAL_64BIT=ON ;;
     *)   echo "PC_ARCH must be x86 or x64 (not '$PC_ARCH')" >&2; exit 1 ;;
 esac
-if [ -z "$MINGW_PREFIX" ] && [ -d "/c/msys64/$MSYS_DIR/bin" ]; then
+# Put the selected MSYS2 environment's bin first even when MINGW_PREFIX is set:
+# CI's msys2 shell can expose only /usr/bin, and gcc, cmake and ninja live in
+# the environment's bin. A local Git Bash shell has no MINGW_PREFIX and uses
+# the usual C:/msys64 install.
+if [ -n "$MINGW_PREFIX" ]; then
+    export PATH="$MINGW_PREFIX/bin:$PATH"
+elif [ -d "/c/msys64/$MSYS_DIR/bin" ]; then
     export PATH="/c/msys64/$MSYS_DIR/bin:$PATH"
 fi
 # The compiler has to be the one this architecture needs. A shell from another
