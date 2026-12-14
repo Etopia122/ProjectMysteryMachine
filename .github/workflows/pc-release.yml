@@ -149,6 +149,10 @@ jobs:
           /mingw32/bin/gcc --version
           /mingw32/bin/gcc -dumpmachine
           ls -l /mingw32/lib/gcc/i686-w64-mingw32/16.2.0/cc1.exe /mingw32/bin/as.exe /mingw32/bin/ld.exe
+          set +e
+          /mingw32/lib/gcc/i686-w64-mingw32/16.2.0/cc1.exe --version 2>&1; echo "cc1=$?"
+          /mingw32/bin/ldd /mingw32/lib/gcc/i686-w64-mingw32/16.2.0/cc1.exe 2>&1 | head -20
+          ls -l /mingw32/bin/libwinpthread-1.dll /mingw32/bin/libgcc_s_*.dll /mingw32/bin/libisl*.dll 2>&1
           mkdir -p build
           printf 'int main(void){return 0;}\n' > build/pmm-gcc-test.c
           ls -l build/pmm-gcc-test.c
