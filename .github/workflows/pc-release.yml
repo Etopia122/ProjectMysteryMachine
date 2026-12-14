@@ -139,6 +139,17 @@ jobs:
           path: build/ffmpeg
           key: ffmpeg-${{ runner.os }}-${{ hashFiles('pc/tools/build_ffmpeg.sh') }}
 
+      - name: Smoke-test the compiler
+        run: |
+          set -x
+          command -v sh
+          ls -l pc/tools/build_ffmpeg.sh
+          /mingw32/bin/gcc --version
+          /mingw32/bin/gcc -dumpmachine
+          printf 'int main(void){return 0;}\n' > /tmp/pmm-gcc-test.c
+          /mingw32/bin/gcc /tmp/pmm-gcc-test.c -o /tmp/pmm-gcc-test.exe
+          /tmp/pmm-gcc-test.exe
+
       - name: Build minimal static FFmpeg
         run: sh pc/tools/build_ffmpeg.sh
 
