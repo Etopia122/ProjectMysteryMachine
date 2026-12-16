@@ -5,10 +5,10 @@
 #include "zEnt.h"
 
 #ifdef PC_PORT
-#include "pc_platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+extern "C" void pc_log(const char* fmt, ...);
 extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut);
 #endif
 
