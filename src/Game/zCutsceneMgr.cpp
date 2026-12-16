@@ -10,6 +10,7 @@
 #include <string.h>
 extern "C" void pc_log(const char* fmt, ...);
 extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut);
+signed int zGameModeGet();
 #endif
 
 class xCutscene;
@@ -381,7 +382,8 @@ static zCutsceneMgrAsset s_debugCutsceneAsset;
 
 extern "C" int pc_dbg_play_cutscene(const char* name)
 {
-    if (!name || !*name || globals.sceneCur == NULL || globals.cmgr != NULL)
+    // 11 is eGameMode_Game: not the title/menu scene.
+    if (!name || !*name || globals.sceneCur == NULL || globals.cmgr != NULL || zGameModeGet() != 11)
     {
         return 0;
     }
@@ -429,6 +431,7 @@ extern "C" int pc_dbg_play_cutscene(const char* name)
         pc_log("[debug] cutscene %s (asset %08X): no CSN data", name, assetID);
         return 0;
     }
+    zMusicPause();
     xCutscene_LoadStart(s_debugCutsceneMgr.csn);
     s_debugCutsceneMgr.state = 4;
     s_debugCutsceneMgr.stop = 0;
