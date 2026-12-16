@@ -96,6 +96,12 @@ so `python pc/tools/package.py` (which prints the SHA-256 and writes the
 release after v0.3.1: the v0.3.1 and v0.3.0 archives below were built before
 those flags, so their hashes are the published values and cannot be rebuilt.
 
+- v0.6.1 — `ProjectMysteryMachine.zip`, 4,040,553 bytes, SHA-256
+  `5b2e1982d38dcf0eddc1ddd8a39616582533315130a9836f9ab1228308ab9f86`; built from
+  the v0.6.1 tag, and the same value is attached to the release as
+  `ProjectMysteryMachine.zip.sha256`. Check it with
+  `Get-FileHash '.\ProjectMysteryMachine.zip' -Algorithm SHA256` (Windows) or
+  `sha256sum ProjectMysteryMachine.zip`.
 - v0.5.0 — `ProjectMysteryMachine.zip`, 4,030,043 bytes, SHA-256
   `5c05735aa22ae1e435f3f4bc97a6e4d369222e646e29e0918f7efa9847e61256`; built from
   the v0.5.0 tag, and the same value is attached to the release as
