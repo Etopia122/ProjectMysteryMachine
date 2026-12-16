@@ -162,6 +162,8 @@ void pc_render_fmv_frame(const unsigned char* rgba, int w, int h, int letterbox)
 // PS2 CSN inline ADPCM, mixed into the 32 kHz output.
 void pc_audio_cutscene_play(const short* samples, unsigned int frames);
 void pc_audio_cutscene_stop(void);
+// Seconds of cutscene audio already mixed, or -1 when no cutscene audio plays.
+double pc_audio_cutscene_time(void);
 
 // Local time as seconds since 2000-01-01 (the GameCube clock's epoch).
 unsigned long pc_local_seconds_since_2000(void);

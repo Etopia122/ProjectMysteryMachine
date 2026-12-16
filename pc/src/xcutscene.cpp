@@ -116,7 +116,6 @@ public:
     float CamTime;
     unsigned int PlayIndex;
     unsigned int Ready;
-    float PlaybackSpeed;
     unsigned int Opened;
 
     // PC bookkeeping: CSN bytes own the tables above; models are loaded from
@@ -134,6 +133,8 @@ public:
     _xMat4x3 savedCameraMat;
     _xQuat savedCameraRot;
     float savedCameraFov;
+    float lastAudioTime;
+    float audioStallTime;
 };
 
 namespace {
@@ -629,12 +630,6 @@ xCutscene* xCutscene_Create(unsigned int id)
         free(data);
         return NULL;
     }
-    csn->PlaybackSpeed = 1.0f;
-    const char* debugSpeed = getenv("PC_CUTSCENE_SPEED");
-    if (debugSpeed && atof(debugSpeed) > 0.0)
-    {
-        csn->PlaybackSpeed = (float)atof(debugSpeed);
-    }
     xSndStopAll();
     xSndUpdate(0.0f);
     pc_audio_cutscene_stop();
@@ -761,6 +756,8 @@ signed int xCutscene_LoadStep(xCutscene* csn)
     csn->PlayIndex = 0;
     csn->Time = 0.0f;
     csn->CamTime = 0.0f;
+    csn->lastAudioTime = 0.0f;
+    csn->audioStallTime = 0.0f;
     csn->savedCameraMat = globals.camera.hi_cam.mat;
     csn->savedCameraRot = globals.camera.hi_cam.rot;
     csn->savedCameraFov = globals.camera.hi_cam.fov;
@@ -778,7 +775,38 @@ signed int xCutscene_Update(xCutscene* csn, float dt)
     {
         return 0;
     }
-    csn->Time += csn->PlaybackSpeed * dt;
+    // Follow the audio clock so the picture stays with the sound. If the
+    // cutscene has no audio, its audio ended slightly early, or the audio clock
+    // stops advancing, fall back to the frame time so it cannot freeze.
+    double audioTime = pc_audio_cutscene_time();
+    if (audioTime >= 0.0)
+    {
+        float at = (float)audioTime;
+        if (at > csn->lastAudioTime + 1e-5f)
+        {
+            csn->lastAudioTime = at;
+            csn->audioStallTime = 0.0f;
+            csn->Time = at;
+        }
+        else
+        {
+            csn->audioStallTime += dt;
+            if (csn->audioStallTime < 0.25f)
+            {
+                csn->Time = at;
+            }
+            else
+            {
+                csn->Time += dt;
+            }
+        }
+    }
+    else
+    {
+        csn->lastAudioTime = 0.0f;
+        csn->audioStallTime = 0.0f;
+        csn->Time += dt;
+    }
     csn->CamTime = snapCameraTime(csn, csn->Time);
 
     unsigned int result = 1;

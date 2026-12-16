@@ -740,4 +740,16 @@ void pc_audio_cutscene_stop(void)
     }
 }
 
+// Current cutscene audio clock in seconds. The mixer advances it in 5 ms
+// steps, so it is the same clock the listener hears.
+double pc_audio_cutscene_time(void)
+{
+    std::lock_guard<std::mutex> lk(s_cutLock);
+    if (!s_cutActive)
+    {
+        return -1.0;
+    }
+    return s_cutPos / 48000.0;
+}
+
 }
