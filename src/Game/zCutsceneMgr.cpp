@@ -6,10 +6,10 @@
 
 #ifdef PC_PORT
 #include "pc_platform.h"
-#include "ps2_iso.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut);
 #endif
 
 class xCutscene;
