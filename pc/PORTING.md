@@ -197,7 +197,11 @@ second, `PC_PROBE=<sec>:x0,z0,x1,z1,n` casts vertical rays (all worlds),
 checks model collision triangles against their render meshes, `PC_SURFDUMP=<sec>`
 lists special surfaces, `PC_HILITE_MAT=<n>` paints a world material red, `PC_NOFMV=1` skips movies,
 `PC_PS2_ISO=<iso>` reads realtime PS2 cutscenes from a PS2 disc image (it also
-checks `ps2.iso` next to the game data and `Documents/Isos/ps2.iso`), `PC_STATS=1` logs
+checks `ps2.iso` next to the game data and `Documents/Isos/ps2.iso`; without it
+cutscenes use the FMV fallback), `PC_XBOX_ISO=<iso>` reads the H001 material map
+from an Xbox disc image (it also checks `xbox.iso` next to the game data and
+`Documents/Isos/xbox.iso`) so the Creeper window uses its animated surface,
+`PC_STATS=1` logs
 render stats, `PC_SHOT=frame[,step]` saves screenshots, `PC_WAV=1` records the
 audio output, `PC_AUTOPAD="sec:mask,..."` scripts the pad, `PC_DBG=...`
 toggles render states, `PC_FPTRAP=N` traps invalid FP operations from frame N,

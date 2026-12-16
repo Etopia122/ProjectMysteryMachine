@@ -10,6 +10,13 @@
 #include "zSurface.h"
 #include "zGlobals.h"
 
+#ifdef PC_PORT
+#include "xbox_iso.h"
+#include "xEnv.h"
+static unsigned int sXboxH001Surfaces[256];
+static signed int sXboxH001State;
+#endif
+
 extern "C" char* strcpy(char* dst, const char* src);
 
 class _zGroup;
@@ -149,7 +156,74 @@ void zSurfaceExit()
 {
     xSurfaceExit();
     sMapperCount = 0;
+#ifdef PC_PORT
+    sXboxH001State = 0;
+#endif
 }
+
+#ifdef PC_PORT
+// The GameCube H001 MAPR is empty, so the Creeper window material (71) never
+// gets its animated surface. The Xbox H001 MAPR still has the material map;
+// align its BSP material names to this world and apply the mapped animated
+// surfaces. Other GameCube materials keep their own surfaces. Without an Xbox
+// ISO the map stays empty and the window does not animate.
+static void zSurfaceLoadXboxH001()
+{
+    if (sXboxH001State != 0)
+    {
+        return;
+    }
+    if (!globals.sceneCur->env || !globals.sceneCur->env->geom)
+    {
+        return;
+    }
+    void* world = globals.sceneCur->env->geom->world;
+    if (!world)
+    {
+        return;
+    }
+    signed int numMaterials = *(signed int*)((unsigned char*)world + 0x14);
+    void** materials = *(void***)((unsigned char*)world + 0x10);
+    if (numMaterials <= 0)
+    {
+        return;
+    }
+    if (numMaterials > 256)
+    {
+        sXboxH001State = -1;
+        return;
+    }
+    const char* names[256];
+    char store[256][32];
+    for (signed int i = 0; i < numMaterials; i++)
+    {
+        store[i][0] = 0;
+        names[i] = store[i];
+        if (materials && materials[i])
+        {
+            void* texture = *(void**)materials[i];
+            if (texture)
+            {
+                const char* texName = (const char*)texture + 0x10;
+                signed int k;
+                for (k = 0; k < 31 && texName[k]; k++)
+                {
+                    store[i][k] = texName[k];
+                }
+                store[i][k] = 0;
+            }
+        }
+    }
+    if (pc_xbox_h001_map_surfaces(names, (unsigned int)numMaterials, sXboxH001Surfaces))
+    {
+        sXboxH001State = 1;
+    }
+    else
+    {
+        sXboxH001State = -1;
+    }
+}
+#endif
 
 #pragma auto_inline on
 xSurface* zSurfaceGetSurface(unsigned int mat_id)
@@ -178,18 +252,24 @@ xSurface* zSurfaceGetSurface(unsigned int mat_id)
         }
     }
 #ifdef PC_PORT
-    // The GameCube H001 MAPR has no entries, so the Creeper window material (71)
-    // never gets its animated texture surface. The Xbox H001 MAPR maps it to the
-    // same SURF the PS2 uses, which the GameCube scene data already contains.
-    if (mat_id == 71 && globals.sceneCur && globals.sceneCur->sceneID == 0x48303031) // "H001"
+    if (globals.sceneCur && globals.sceneCur->sceneID == 0x48303031) // "H001"
     {
-        unsigned short nsurfs = xSurfaceGetNumSurfaces();
-        for (unsigned short j = 0; j < nsurfs; j++)
+        zSurfaceLoadXboxH001();
+        if (sXboxH001State == 1 && mat_id < 256)
         {
-            xSurface* surf = xSurfaceGetByIdx(j);
-            if (surf->id == 0x6C86C1C1)
+            unsigned int surfID = sXboxH001Surfaces[mat_id];
+            if (surfID)
             {
-                return surf;
+                unsigned short nsurfs = xSurfaceGetNumSurfaces();
+                for (unsigned short j = 0; j < nsurfs; j++)
+                {
+                    xSurface* surf = xSurfaceGetByIdx(j);
+                    zSurfaceProps* props = (zSurfaceProps*)surf->moprops;
+                    if (surf->id == surfID && props && (props->texanim_flags & 1))
+                    {
+                        return surf;
+                    }
+                }
             }
         }
     }
