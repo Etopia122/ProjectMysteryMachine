@@ -72,15 +72,26 @@ jobs:
           pacman --noconfirm -U --needed --assume-installed mingw-w64-i686-vulkan "$sdl"
 
       # zlib is linked statically into the mod importer. Pin it like SDL2 so a
-      # rebuilt release archive cannot change its code under the same tag.
+      # rebuilt release archive cannot change its code under the same tag. The
+      # 1.4 package matches the zlib1.dll ABI the current i686 GCC and cc1 need;
+      # downgrading the runner's zlib to 1.3.2 makes cc1.exe exit with 127.
       - name: Install the pinned i686 zlib
         run: |
           set -e
-          zlib=mingw-w64-i686-zlib-1.3.2-2-any.pkg.tar.zst
-          sha=03d1f7030adc892eb1ee8434f7201847093ff69b8ad9ff77a650d6dfae72083a
+          zlib=mingw-w64-i686-zlib-1.4-3-any.pkg.tar.zst
+          sha=90f78f8d78bafba0f1d0656b2fd34aec85ac136899624852af8abea3eb647940
           curl -fsSLO "https://mirror.msys2.org/mingw/mingw32/$zlib"
           echo "$sha  $zlib" | sha256sum -c -
           pacman --noconfirm -U --needed "$zlib"
+
+      - name: Verify the MSYS2 toolchain
+        run: |
+          set -e
+          gcc -dumpmachine
+          printf 'int main(void){return 0;}\n' > ci-toolchain-test.c
+          gcc ci-toolchain-test.c -o ci-toolchain-test.exe
+          rm -f ci-toolchain-test.c ci-toolchain-test.exe
+          echo 'MSYS2 toolchain compiles and links'
 
       # What a rebuild has to match to reproduce the published hash: a different
       # gcc, binutils, SDL2 or zlib produces different code. Recorded on the run
