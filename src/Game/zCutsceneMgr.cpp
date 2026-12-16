@@ -25,7 +25,7 @@ public:
     xCutscene* csn;              // 0x14
     unsigned int stop;           // 0x18
     zCutsceneZbufferHack* zhack; // 0x1C
-    unsigned int state;          // 0x20 (GameCube only)
+    unsigned int state;          // 0x20: 1/2 FMV load/play, 4 PC realtime cutscene
 };
 
 // The GameCube build plays each cutscene as an FMV (fmvName).
@@ -60,6 +60,16 @@ static signed int gCutsceneSkipOK;
 void iCameraSetNearFarClip(float nearPlane, float farPlane);
 signed int xCutscene_Destroy(xCutscene* csn);
 unsigned int zFMVPlay(char* filename, unsigned int buttons, float time);
+#ifdef PC_PORT
+xCutscene* xCutscene_Create(unsigned int id);
+signed int xCutscene_LoadStart(xCutscene* csn);
+signed int xCutscene_LoadStep(xCutscene* csn);
+signed int xCutscene_Update(xCutscene* csn, float dt);
+signed int xCutscene_IsReady(xCutscene* csn);
+float xCutscene_GetTime(xCutscene* csn);
+void xCutscene_SetCamera(xCutscene* csn);
+void xCutscene_Render(xCutscene* csn);
+#endif
 
 void zMusicPause();
 void zMusicUnpause(signed int);
@@ -139,9 +149,19 @@ signed int zCutsceneMgrEventCB(xBase* from, xBase* to, unsigned int toEvent, flo
                 break;
             }
         }
+#ifdef PC_PORT
+        // In realtime mode the cutscene is already playing from the PS2 data.
+        if (!(t->state & 4))
+        {
+            zFMVPlay(zCutSceneNamesTable[idx].fmvName,
+                        zCutSceneNamesTable[idx].skipOK ? 0x10000 : 0, 3.0f);
+            t->state |= 2;
+        }
+#else
         zFMVPlay(zCutSceneNamesTable[idx].fmvName,
                     zCutSceneNamesTable[idx].skipOK ? 0x10000 : 0, 3.0f);
         t->state |= 2;
+#endif
         break;
     }
     case 0x13:
@@ -149,12 +169,32 @@ signed int zCutsceneMgrEventCB(xBase* from, xBase* to, unsigned int toEvent, flo
         break;
     case 0xBE:
         zMusicPause();
+#ifdef PC_PORT
+        if (!globals.cmgr)
+        {
+            t->stop = 0;
+            t->csn = xCutscene_Create(t->tasset->cutsceneAssetID);
+            if (t->csn)
+            {
+                xCutscene_LoadStart(t->csn);
+                t->state = 4;
+                globals.cmgr = t;
+            }
+            else
+            {
+                // No PS2 ISO/CSN data: fall back to the GameCube FMV.
+                t->state = 1;
+                globals.cmgr = t;
+            }
+        }
+#else
         if (!globals.cmgr)
         {
             t->stop = 0;
             globals.cmgr = t;
         }
         t->state = 1;
+#endif
         break;
     case 0xBF:
         break;
@@ -165,6 +205,13 @@ signed int zCutsceneMgrEventCB(xBase* from, xBase* to, unsigned int toEvent, flo
             xCutscene_Destroy(t->csn);
         }
         t->csn = 0;
+#ifdef PC_PORT
+        if (globals.cmgr == t)
+        {
+            globals.cmgr = 0;
+        }
+        t->state = 0;
+#endif
         break;
     }
 
@@ -176,9 +223,80 @@ void zCutsceneMgrFinishLoad(xBase* to)
     _zCutsceneMgr* volatile t = (_zCutsceneMgr*)to;
 }
 
+#ifdef PC_PORT
+static void zCutsceneMgrFinish(_zCutsceneMgr* t)
+{
+    signed int unpause;
+    if (t->tasset->cutsceneAssetID == xStrHash("cin_2") ||
+        t->tasset->cutsceneAssetID == xStrHash("cin_4") ||
+        t->tasset->cutsceneAssetID == xStrHash("cin_6") ||
+        t->tasset->cutsceneAssetID == xStrHash("cin_10"))
+    {
+        unpause = 1;
+    }
+    else
+    {
+        unpause = 0;
+    }
+    globals.cmgr = 0;
+    zMusicUnpause(unpause);
+    zEntEvent(t, t, 0xBF);
+    zEntEvent(&globals.player.ent, 9);
+    zEntEvent(&globals.player.ent, 3);
+    iCameraSetNearFarClip(0.0f, 0.0f);
+    t->stop = 0;
+}
+#endif
+
 void zCutsceneMgrUpdate(xBase* to, _xScene* sc, float dt)
 {
     _zCutsceneMgr* t = (_zCutsceneMgr*)to;
+
+#ifdef PC_PORT
+    if (t->state & 4)
+    {
+        if (!t->csn)
+        {
+            t->state &= ~4;
+            globals.cmgr = 0;
+            t->stop = 0;
+            return;
+        }
+        if (!xCutscene_IsReady(t->csn))
+        {
+            if (!xCutscene_LoadStep(t->csn))
+            {
+                // Could not load the PS2 data: use the GameCube FMV fallback.
+                xCutscene_Destroy(t->csn);
+                t->csn = 0;
+                t->state = 1;
+                t->stop = 0;
+                return;
+            }
+            zEntEvent(t, t, 0x18);
+            zEntEvent(&globals.player.ent, 8);
+            zEntEvent(&globals.player.ent, 4);
+            return;
+        }
+        if (!t->stop)
+        {
+            if (xCutscene_Update(t->csn, dt) != 0)
+            {
+                if (gCutsceneSkipOK && xCutscene_GetTime(t->csn) > 4.0f && globals.pad0 &&
+                    (globals.pad0->pressed & 0xF0001u))
+                {
+                    t->stop = 1;
+                }
+                return;
+            }
+        }
+        xCutscene_Destroy(t->csn);
+        t->csn = 0;
+        t->state &= ~4;
+        zCutsceneMgrFinish(t);
+        return;
+    }
+#endif
 
     if (t->state & 1)
     {
@@ -193,6 +311,9 @@ void zCutsceneMgrUpdate(xBase* to, _xScene* sc, float dt)
 
     if (t->stop)
     {
+#ifdef PC_PORT
+        zCutsceneMgrFinish(t);
+#else
         signed int unpause;
         if (t->tasset->cutsceneAssetID == xStrHash("cin_2") ||
             t->tasset->cutsceneAssetID == xStrHash("cin_4") ||
@@ -212,6 +333,7 @@ void zCutsceneMgrUpdate(xBase* to, _xScene* sc, float dt)
         zEntEvent(&globals.player.ent, 3);
         iCameraSetNearFarClip(0.0f, 0.0f);
         t->stop = 0;
+#endif
     }
 }
 
@@ -219,6 +341,30 @@ unsigned int zCutSceneNamesTable_getStatus(unsigned int number)
 {
     return zCutSceneNamesTable[number - 1].played != 0;
 }
+
+#ifdef PC_PORT
+// Called by zSceneRender and zGameLoop: the PS2 build draws the cutscene
+// actors on top of the scene and drives the camera from the cutscene track.
+void zCutsceneMgrRender()
+{
+    _zCutsceneMgr* t = (_zCutsceneMgr*)globals.cmgr;
+    if (t && t->csn && xCutscene_IsReady(t->csn))
+    {
+        xCutscene_Render(t->csn);
+    }
+}
+
+signed int zCutsceneMgrSetCamera()
+{
+    _zCutsceneMgr* t = (_zCutsceneMgr*)globals.cmgr;
+    if (t && t->csn && xCutscene_IsReady(t->csn))
+    {
+        xCutscene_SetCamera(t->csn);
+        return 1;
+    }
+    return 0;
+}
+#endif
 
 #ifdef PC_PORT
 // Achievements harness: marks the first n cutscenes seen, the state playing

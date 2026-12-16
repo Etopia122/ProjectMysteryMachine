@@ -232,6 +232,9 @@ void zEntEventAllOfType(unsigned int toEvent, unsigned int type);
 void zEntPlayer_StoreCheckPoint(float* toParam);
 void zEntShaggy_UpdateDep();
 void zCutsceneMgrFinishLoad(xBase* mgr);
+#ifdef PC_PORT
+signed int zCutsceneMgrSetCamera();
+#endif
 void zGameModeSwitch(eGameMode modeNew);
 eGameMode zGameModeGet();
 void zGameStateSwitch(signed int theNewState);
@@ -439,7 +442,14 @@ void zGameLoop()
         xSndSetFrameFar(&xEntGetFrameMat(&globals.player.ent)->pos);
         xSndUpdate(sTimeElapsed);
         zHud_Update((_xScene*)globals.sceneCur, sTimeElapsed);
+#ifdef PC_PORT
+        if (!zCutsceneMgrSetCamera())
+        {
+            xCameraUpdate(&globals.camera, sTimeElapsed);
+        }
+#else
         xCameraUpdate(&globals.camera, sTimeElapsed);
+#endif
         zScene_UpdateFlyToInterface(sTimeElapsed);
         xCameraBegin(&globals.camera, 1);
         zVolume_OccludePrecalc(&globals.camera.hi_cam.mat.pos);

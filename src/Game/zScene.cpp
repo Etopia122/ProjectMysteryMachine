@@ -1153,6 +1153,9 @@ void zEntPickup_SceneUpdate(float dt);
 void xEntSetTimePassed(float dt);
 
 void zCutsceneMgrUpdate(xBase* to, _xScene* sc, float dt);
+#ifdef PC_PORT
+void zCutsceneMgrRender();
+#endif
 
 void zUI_PreUpdate(_zUI* ent, _xScene* sc, float dt);
 
@@ -2654,6 +2657,9 @@ void zSceneRender()
         zSceneRenderShadowReceivers();
     }
 
+#ifdef PC_PORT
+    zCutsceneMgrRender();
+#endif
     zRenderState(SDRS_OpaqueModels);
     zEntProjectile_poolRender(ZPRJ_CAT_UNKNOWN);
     zRenderState(SDRS_OpaqueModels);

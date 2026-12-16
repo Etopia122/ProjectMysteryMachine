@@ -8,6 +8,7 @@
 #include "zEnt.h"
 #include "zScene.h"
 #include "zSurface.h"
+#include "zGlobals.h"
 
 extern "C" char* strcpy(char* dst, const char* src);
 
@@ -176,6 +177,23 @@ xSurface* zSurfaceGetSurface(unsigned int mat_id)
             }
         }
     }
+#ifdef PC_PORT
+    // The GameCube H001 MAPR has no entries, so the Creeper window material (71)
+    // never gets its animated texture surface. The Xbox H001 MAPR maps it to the
+    // same SURF the PS2 uses, which the GameCube scene data already contains.
+    if (mat_id == 71 && globals.sceneCur && globals.sceneCur->sceneID == 0x48303031) // "H001"
+    {
+        unsigned short nsurfs = xSurfaceGetNumSurfaces();
+        for (unsigned short j = 0; j < nsurfs; j++)
+        {
+            xSurface* surf = xSurfaceGetByIdx(j);
+            if (surf->id == 0x6C86C1C1)
+            {
+                return surf;
+            }
+        }
+    }
+#endif
     return &sDef_surf;
 }
 #pragma auto_inline off

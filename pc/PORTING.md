@@ -195,7 +195,9 @@ second, `PC_PROBE=<sec>:x0,z0,x1,z1,n` casts vertical rays (all worlds),
 `PC_FPS=30|60` overrides the frame rate, `PC_UPGRADES=<sec>` gives every upgrade,
 `PC_POSLOG=1|2|3|4` logs position (+animation, +collisions; 4: every frame), `PC_CHECKTRI=1`
 checks model collision triangles against their render meshes, `PC_SURFDUMP=<sec>`
-lists special surfaces, `PC_HILITE_MAT=<n>` paints a world material red, `PC_NOFMV=1` skips movies, `PC_STATS=1` logs
+lists special surfaces, `PC_HILITE_MAT=<n>` paints a world material red, `PC_NOFMV=1` skips movies,
+`PC_PS2_ISO=<iso>` reads realtime PS2 cutscenes from a PS2 disc image (it also
+checks `ps2.iso` next to the game data and `Documents/Isos/ps2.iso`), `PC_STATS=1` logs
 render stats, `PC_SHOT=frame[,step]` saves screenshots, `PC_WAV=1` records the
 audio output, `PC_AUTOPAD="sec:mask,..."` scripts the pad, `PC_DBG=...`
 toggles render states, `PC_FPTRAP=N` traps invalid FP operations from frame N,
