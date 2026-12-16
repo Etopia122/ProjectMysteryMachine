@@ -11,6 +11,7 @@
 extern "C" void pc_log(const char* fmt, ...);
 extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut);
 extern "C" unsigned int pc_debug_scene_id();
+signed int zGameStateGet();
 #endif
 
 class xCutscene;
@@ -384,7 +385,7 @@ extern "C" int pc_dbg_play_cutscene(const char* name)
 {
     unsigned int sceneID = pc_debug_scene_id();
     if (!name || !*name || globals.sceneCur == NULL || globals.cmgr != NULL || sceneID == 0 ||
-        sceneID == 0x4D4E5533u) // MNU3 title/menu scene
+        sceneID == 0x4D4E5533u || zGameStateGet() != 1) // MNU3 title, scene loading
     {
         return 0;
     }
