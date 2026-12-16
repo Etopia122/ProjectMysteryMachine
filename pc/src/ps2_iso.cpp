@@ -350,3 +350,31 @@ extern "C" int pc_ps2_load_csn(unsigned int assetID, void** data, unsigned int* 
     *sizeOut = loc.assetSize;
     return 1;
 }
+
+extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut)
+{
+    if (!soundName || !*soundName || !init_iso())
+    {
+        return 0;
+    }
+    for (std::unordered_map<unsigned int, CsnsLocation>::const_iterator it = g_iso.csns.begin();
+         it != g_iso.csns.end(); ++it)
+    {
+        unsigned char hdr[0x50];
+        if (!read_at(g_iso.fp, it->second.hipOffset + it->second.assetOffset, hdr, sizeof(hdr)) ||
+            memcmp(hdr, "CTSN", 4) != 0)
+        {
+            continue;
+        }
+        const char* left = (const char*)(hdr + 0x30);
+        if (strncmp(left, soundName, 16) == 0)
+        {
+            if (assetIDOut)
+            {
+                *assetIDOut = it->first;
+            }
+            return 1;
+        }
+    }
+    return 0;
+}

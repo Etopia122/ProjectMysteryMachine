@@ -15,6 +15,9 @@ extern "C" {
 int pc_ps2_load_csn(unsigned int assetID, void** data, unsigned int* sizeOut, char* sourceOut,
                     unsigned int sourceOutSize);
 
+// Finds the CSN whose SoundLeft header string matches soundName (test hook).
+int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut);
+
 #ifdef __cplusplus
 }
 #endif

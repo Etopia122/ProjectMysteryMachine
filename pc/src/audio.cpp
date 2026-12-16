@@ -23,6 +23,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -259,6 +260,39 @@ void mix_fmv(float* out)
     }
 }
 
+// Realtime cutscene sound: mono 48 kHz samples decoded by xcutscene.cpp,
+// resampled to the 32 kHz output.
+std::mutex s_cutLock;
+std::vector<int16_t> s_cutSamples;
+double s_cutPos;
+bool s_cutActive;
+
+void mix_cutscene(float* out)
+{
+    std::lock_guard<std::mutex> lk(s_cutLock);
+    if (!s_cutActive || s_cutSamples.size() < 2)
+    {
+        return;
+    }
+    const double step = 48000.0 / OUT_RATE;
+    for (int n = 0; n < FRAME_SAMPLES; n++)
+    {
+        size_t i = (size_t)s_cutPos;
+        if (i >= s_cutSamples.size())
+        {
+            s_cutActive = false;
+            break;
+        }
+        float a = s_cutSamples[i];
+        float b = i + 1 < s_cutSamples.size() ? s_cutSamples[i + 1] : a;
+        float frac = (float)(s_cutPos - (double)i);
+        float s = (a + (b - a) * frac) / 32768.0f;
+        out[n * 2] += s;
+        out[n * 2 + 1] += s;
+        s_cutPos += step;
+    }
+}
+
 // Debug: PC_STATS=1 logs voice usage every 10 seconds.
 void log_voices()
 {
@@ -288,6 +322,7 @@ void run_frame(float* out)
         log_voices();
         mix_frame(out);
         mix_fmv(out);
+        mix_cutscene(out);
         if (s_frameCallback)
         {
             s_frameCallback();
@@ -659,6 +694,50 @@ void pc_audio_fmv_clear()
 {
     std::lock_guard<std::mutex> lk(s_fmvLock);
     s_fmvQueue.clear();
+}
+
+// Realtime cutscene soundtrack: replace with mono samples at 48 kHz and start
+// from the beginning. A null/empty buffer only stops the previous sound.
+void pc_audio_cutscene_play(const short* samples, unsigned int frames)
+{
+    {
+        std::lock_guard<std::mutex> lk(s_cutLock);
+        s_cutActive = false;
+        s_cutPos = 0.0;
+        if (samples && frames > 1)
+        {
+            s_cutSamples.assign(samples, samples + frames);
+            s_cutActive = true;
+        }
+        else
+        {
+            s_cutSamples.clear();
+        }
+    }
+    if (samples && frames > 1)
+    {
+        pc_log("[audio] cutscene audio started: %u samples (%.2f s at 48000 Hz)", frames,
+               frames / 48000.0);
+    }
+}
+
+// Stop the cutscene soundtrack; safe to call when nothing is playing.
+void pc_audio_cutscene_stop(void)
+{
+    bool was;
+    double pos;
+    {
+        std::lock_guard<std::mutex> lk(s_cutLock);
+        was = s_cutActive;
+        pos = s_cutPos / 48000.0;
+        s_cutActive = false;
+        s_cutPos = 0.0;
+        s_cutSamples.clear();
+    }
+    if (was)
+    {
+        pc_log("[audio] cutscene audio stopped at %.2f s", pos);
+    }
 }
 
 }

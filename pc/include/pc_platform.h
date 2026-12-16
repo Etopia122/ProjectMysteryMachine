@@ -158,6 +158,11 @@ double pc_audio_fmv_queued(void);
 void pc_audio_fmv_clear(void);
 void pc_render_fmv_frame(const unsigned char* rgba, int w, int h, int letterbox);
 
+// Realtime cutscene audio (audio.cpp): mono 48 kHz samples decoded from the
+// PS2 CSN inline ADPCM, mixed into the 32 kHz output.
+void pc_audio_cutscene_play(const short* samples, unsigned int frames);
+void pc_audio_cutscene_stop(void);
+
 // Local time as seconds since 2000-01-01 (the GameCube clock's epoch).
 unsigned long pc_local_seconds_since_2000(void);
 

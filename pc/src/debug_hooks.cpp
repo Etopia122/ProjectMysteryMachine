@@ -31,6 +31,7 @@ extern "C" int pc_dbg_clear_areas(unsigned int count);
 extern "C" int pc_dbg_unlock_cutscenes(unsigned int count);
 extern "C" int pc_dbg_save_and_load(unsigned int unused);
 extern "C" int pc_dbg_kill_boss();
+extern "C" int pc_dbg_play_cutscene(const char* name);
 
 // A PC_* switch that gives progress once play starts, read as <seconds>:<n>. The
 // call returns 0 until a level is running, so it is retried each frame.
@@ -60,7 +61,7 @@ extern "C" void pc_debug_hooks_frame()
                                         "PC_ALLWARPS", "PC_UPGRADES", "PC_WARPSEEN", "PC_EVENT",    "PC_BOSSDMG",
                                         "PC_BOSSKILL", "PC_HURT",     "PC_MENU",     "PC_SNACKS",   "PC_TOKENS",
                                         "PC_AREAS",    "PC_CLUES",    "PC_DEATHS",   "PC_SCARES",
-                                        "PC_CUTSCENES", "PC_SAVELOAD", "PC_MASTERMIND" };
+                                        "PC_CUTSCENES", "PC_SAVELOAD", "PC_MASTERMIND", "PC_CUTSCENE" };
         for (int i = 0; i < (int)(sizeof(cheats) / sizeof(cheats[0])); i++)
         {
             if (getenv(cheats[i]))
@@ -222,5 +223,18 @@ extern "C" void pc_debug_hooks_frame()
         warpSeen = NULL;
         zEntPickup_PCWarpSetSeen(1);
         pc_log("[debug] walked by a warp gate");
+    }
+    // Debug: PC_CUTSCENE=<seconds>:<name> plays a realtime cutscene directly
+    // once a level is running and no cutscene is active.
+    static const char* cutscene = getenv("PC_CUTSCENE");
+    if (cutscene)
+    {
+        const char* colon = strchr(cutscene, ':');
+        const char* name = colon ? colon + 1 : cutscene;
+        float when = colon ? (float)atof(cutscene) : 0.0f;
+        if (pc_ticks_ms() >= (unsigned int)(when * 1000.0f) && pc_dbg_play_cutscene(name))
+        {
+            cutscene = NULL;
+        }
     }
 }

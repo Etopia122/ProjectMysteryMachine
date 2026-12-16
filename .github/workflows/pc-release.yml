@@ -206,6 +206,14 @@ jobs:
             build/dist/*.sha256
           if-no-files-found: error
 
+      # Console build for local in-game testing; never packaged in the archive.
+      - name: Upload the debug test program
+        uses: actions/upload-artifact@v4
+        with:
+          name: scooby-debug
+          path: build/pc/scooby_debug.exe
+          if-no-files-found: error
+
   release:
     name: Draft release
     needs: pc

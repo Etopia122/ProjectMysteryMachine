@@ -4,6 +4,14 @@
 #include "zGlobals.h"
 #include "zEnt.h"
 
+#ifdef PC_PORT
+#include "pc_platform.h"
+#include "ps2_iso.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
+
 class xCutscene;
 class zCutsceneZbufferHack;
 
@@ -62,6 +70,7 @@ signed int xCutscene_Destroy(xCutscene* csn);
 unsigned int zFMVPlay(char* filename, unsigned int buttons, float time);
 #ifdef PC_PORT
 xCutscene* xCutscene_Create(unsigned int id);
+xCutscene* xCutscene_DebugCreate(unsigned int id);
 signed int xCutscene_LoadStart(xCutscene* csn);
 signed int xCutscene_LoadStep(xCutscene* csn);
 signed int xCutscene_Update(xCutscene* csn, float dt);
@@ -363,6 +372,69 @@ signed int zCutsceneMgrSetCamera()
         return 1;
     }
     return 0;
+}
+
+// Debug test hook (PC_CUTSCENE): starts any PS2 cutscene in the running level,
+// bypassing the scene's CTOC, so all realtime cutscenes can be played in-game.
+static _zCutsceneMgr s_debugCutsceneMgr;
+static zCutsceneMgrAsset s_debugCutsceneAsset;
+
+extern "C" int pc_dbg_play_cutscene(const char* name)
+{
+    if (!name || !*name || globals.sceneCur == NULL || globals.cmgr != NULL)
+    {
+        return 0;
+    }
+    unsigned int assetID = 0;
+    if (name[0] == '0' && (name[1] == 'x' || name[1] == 'X'))
+    {
+        assetID = (unsigned int)strtoul(name, NULL, 16);
+    }
+    else
+    {
+        char sound[32];
+        int n = 0;
+        if (strcmp(name, "cin_sh_barrel") == 0)
+        {
+            strcpy(sound, "cin_shba_m");
+        }
+        else if (strcmp(name, "cin_mm_scare") == 0)
+        {
+            strcpy(sound, "cin_mmsc_m");
+        }
+        else if (strcmp(name, "cin_mm_post_death") == 0)
+        {
+            strcpy(sound, "cin_mmpd_m");
+        }
+        else if (sscanf(name, "cin_%d", &n) == 1 && n > 0 && n < 100)
+        {
+            snprintf(sound, sizeof(sound), "cin_%02d_m", n);
+        }
+        else
+        {
+            return 0;
+        }
+        if (!pc_ps2_find_csn_by_sound(sound, &assetID) || assetID == 0)
+        {
+            return 0;
+        }
+    }
+    memset(&s_debugCutsceneMgr, 0, sizeof(s_debugCutsceneMgr));
+    memset(&s_debugCutsceneAsset, 0, sizeof(s_debugCutsceneAsset));
+    s_debugCutsceneAsset.cutsceneAssetID = xStrHash((char*)name);
+    zCutsceneMgrInit(&s_debugCutsceneMgr, &s_debugCutsceneAsset);
+    s_debugCutsceneMgr.csn = xCutscene_DebugCreate(assetID);
+    if (!s_debugCutsceneMgr.csn)
+    {
+        pc_log("[debug] cutscene %s (asset %08X): no CSN data", name, assetID);
+        return 0;
+    }
+    xCutscene_LoadStart(s_debugCutsceneMgr.csn);
+    s_debugCutsceneMgr.state = 4;
+    s_debugCutsceneMgr.stop = 0;
+    globals.cmgr = &s_debugCutsceneMgr;
+    pc_log("[debug] cutscene %s (asset %08X) starting", name, assetID);
+    return 1;
 }
 #endif
 

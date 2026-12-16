@@ -7,9 +7,9 @@
 // image (pc/src/ps2_iso.cpp), while zCutsceneMgr keeps its FMV path as the
 // fallback when no PS2 ISO is available.
 //
-// Simplified versus the PS2 original: inline PS2 ADPCM cutscene audio and
-// DataType 4 morph targets (fake entities) are skipped; models, SKB animation,
-// per-atomic visibility, camera tracks and FOV keys are implemented.
+// Models, SKB animation, per-atomic visibility, camera tracks, FOV keys,
+// DataType 4 morph targets and the inline PS2 SPU-ADPCM soundtrack are
+// implemented.
 #include "pc_platform.h"
 #include "ps2_iso.h"
 
@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 class RpAtomic;
 class RwCamera;
@@ -35,6 +36,9 @@ void iModelRender(RpAtomic* model, RwMatrixTag* mat);
 RpAtomic* iModelFileNew(void* buffer, unsigned int size);
 RpAtomic* iModelFile_RWMultiAtomic(RpAtomic* model);
 void iModelUnload(RpAtomic* userdata);
+unsigned int iModelVertCount(RpAtomic* model);
+void iMorphRender(RpAtomic* model, RwMatrixTag* mat, signed short** v_array, signed short* weight,
+                  unsigned int normals, float scale);
 void xQuatToMat(_xQuat* q, _xMat3x3* m);
 void xMat3x3LMulRotY(_xMat3x3* o, _xMat3x3* m, float t);
 void iCameraUpdatePos(RwCamera* cam, _xMat4x3* pos);
@@ -126,12 +130,14 @@ public:
     unsigned int playSize;
     xCutsceneTime* blockA;
     xCutsceneTime* blockB;
+    unsigned int morphLogMask;
 };
 
 namespace {
 
 unsigned int s_cutTocCount;
 const unsigned char* s_cutTocInfo;
+bool s_debugBypassToc;
 
 xCutsceneTime* readTimeBlock(xCutscene* csn, unsigned int index, xCutsceneTime* dest, unsigned int* destSize)
 {
@@ -267,6 +273,247 @@ RpAtomic* modelForRecord(xCutscene* csn, const xCutsceneData* rec)
     return (RpAtomic*)xSTFindAsset(rec->AssetID, NULL);
 }
 
+unsigned short readU16(const unsigned char* p)
+{
+    unsigned short v;
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+unsigned int readU32(const unsigned char* p)
+{
+    unsigned int v;
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+float readF32(const unsigned char* p)
+{
+    float v;
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+// One DataType 4 record: a keyed MPH1 morph target file. The key times are
+// absolute cutscene times; the vertex targets are full positions scaled by the
+// header scale (already divided by 16384 for iMorphRender's Q14 weights).
+struct CutMorph
+{
+    bool valid;
+    unsigned int numVerts;
+    float scale;
+    signed short* vArray[4];
+    signed short weights[4];
+};
+
+void setupCutMorph(const unsigned char* payload, unsigned int size, float camTime, CutMorph* out)
+{
+    out->valid = false;
+    memset(out, 0, sizeof(*out));
+    if (!payload || size < 0x24)
+    {
+        return;
+    }
+    unsigned int numKeys = readU32(payload);
+    if (numKeys == 0 || numKeys > 4096)
+    {
+        return;
+    }
+    unsigned int keyTable = 4u + numKeys * 8u;
+    if (keyTable > size)
+    {
+        return;
+    }
+    unsigned int mphOff = (keyTable + 15u) & ~15u;
+    if (mphOff + 0x20u > size)
+    {
+        return;
+    }
+    const unsigned char* mph = payload + mphOff;
+    if (memcmp(mph, "MPH1", 4) != 0)
+    {
+        return;
+    }
+    unsigned int numTargets = readU16(mph + 4);
+    unsigned int numVerts = readU16(mph + 6);
+    unsigned int flags = readU32(mph + 8);
+    float scale = readF32(mph + 0xc);
+    if (numTargets == 0 || numTargets > 4096 || numKeys > numTargets || numVerts == 0)
+    {
+        return;
+    }
+    unsigned int packedShorts = (numVerts * 3u + 7u) & ~7u;
+    unsigned int stride = packedShorts * ((flags & 1u) ? 2u : 1u) * 2u;
+    unsigned long long need = (unsigned long long)mphOff + 0x20ull + (unsigned long long)numTargets * stride;
+    if (stride == 0 || need > size)
+    {
+        return;
+    }
+
+    unsigned int prev;
+    unsigned int curr;
+    if (numKeys <= 2)
+    {
+        prev = 0;
+        curr = numKeys > 1 ? 1 : 0;
+    }
+    else
+    {
+        unsigned int v0 = 1;
+        unsigned int last = numKeys - 1;
+        while (v0 < last && readF32(payload + 4u + v0 * 8u) < camTime)
+        {
+            v0++;
+        }
+        prev = v0 - 1;
+        curr = v0;
+    }
+    float tPrev = readF32(payload + 4u + prev * 8u);
+    float tCurr = readF32(payload + 4u + curr * 8u);
+    int frac16 = 0;
+    if (curr != prev && tCurr > tPrev)
+    {
+        float u = 16384.0f * (camTime - tPrev) / (tCurr - tPrev);
+        if (u > 0.0f)
+        {
+            frac16 = u >= 16384.0f ? 16384 : (int)u;
+        }
+    }
+    const unsigned char* targets = mph + 0x20;
+    out->vArray[0] = (signed short*)(targets + (size_t)prev * stride);
+    out->vArray[1] = (signed short*)(targets + (size_t)curr * stride);
+    out->weights[0] = (signed short)(16384 - frac16);
+    out->weights[1] = (signed short)frac16;
+    out->numVerts = numVerts;
+    out->scale = scale / 16384.0f;
+    out->valid = true;
+}
+
+// Collect the DataType 5 payloads in time-block order into one continuous PS2
+// SPU-ADPCM stream (the predictor history carries across chunks), decode it at
+// 48 kHz and start playback.
+bool startCutsceneAudio(xCutscene* csn)
+{
+    if (!csn || !csn->fileData || !csn->TimeChunkOffs)
+    {
+        return false;
+    }
+    std::vector<unsigned char> adpcm;
+    unsigned int chunks = 0;
+    for (unsigned int ti = 0; ti < csn->Info->NumTime; ti++)
+    {
+        unsigned int a = csn->TimeChunkOffs[ti];
+        unsigned int b = csn->TimeChunkOffs[ti + 1];
+        if (b <= a || b > csn->fileSize || b - a < 16)
+        {
+            continue;
+        }
+        const unsigned char* block = csn->fileData + a;
+        const unsigned char* blockEnd = csn->fileData + b;
+        xCutsceneTime tb;
+        memcpy(&tb, block, sizeof(tb));
+        if (tb.NumData > 4096)
+        {
+            continue;
+        }
+        const unsigned char* recPtr = block + 16;
+        for (unsigned int r = 0; r < tb.NumData; r++)
+        {
+            if (recPtr + 16 > blockEnd)
+            {
+                break;
+            }
+            xCutsceneData rec;
+            memcpy(&rec, recPtr, sizeof(rec));
+            const unsigned char* payload = recPtr + 16;
+            unsigned long long remaining = (unsigned long long)(blockEnd - recPtr) - 16ull;
+            if (rec.DataType == 5 && rec.ChunkSize != 0 && rec.ChunkSize <= remaining)
+            {
+                unsigned int payloadOff = (unsigned int)(payload - csn->fileData);
+                unsigned int dataOff = (payloadOff + 63u) & ~63u;
+                if (dataOff >= payloadOff && dataOff - payloadOff < rec.ChunkSize)
+                {
+                    unsigned int len = rec.ChunkSize - (dataOff - payloadOff);
+                    len &= ~15u;
+                    if (len != 0 && dataOff + len <= csn->fileSize)
+                    {
+                        adpcm.insert(adpcm.end(), csn->fileData + dataOff, csn->fileData + dataOff + len);
+                        chunks++;
+                    }
+                }
+            }
+            unsigned long long step =
+                16ull + (((unsigned long long)rec.ChunkSize + 15ull) & ~15ull);
+            if (step > (unsigned long long)(blockEnd - recPtr))
+            {
+                break;
+            }
+            recPtr += step;
+        }
+    }
+    if (adpcm.size() < 32)
+    {
+        pc_log("[cutscene] no inline audio in %08X", csn->Info->AssetID);
+        return false;
+    }
+
+    static const int kFilter[5][2] = { { 0, 0 }, { 60, 0 }, { 115, -52 }, { 98, -55 }, { 122, -60 } };
+    std::vector<short> pcm;
+    pcm.reserve((adpcm.size() / 16) * 28);
+    int yn1 = 0;
+    int yn2 = 0;
+    for (size_t off = 0; off + 16 <= adpcm.size(); off += 16)
+    {
+        const unsigned char* blk = &adpcm[off];
+        unsigned int shift = blk[0] & 0xFu;
+        unsigned int filter = (blk[0] >> 4) & 7u;
+        if (shift > 12)
+        {
+            shift = 9;
+        }
+        if (filter > 4)
+        {
+            filter = 4;
+        }
+        int c1 = kFilter[filter][0];
+        int c2 = kFilter[filter][1];
+        int factor = 1 << (12 - shift);
+        for (int j = 2; j < 16; j++)
+        {
+            unsigned int byte = blk[j];
+            for (int k = 0; k < 2; k++)
+            {
+                int nib = k == 0 ? (int)(byte & 0xFu) : (int)(byte >> 4);
+                int val = (nib & 8) ? nib - 16 : nib;
+                int sample = val * factor + ((c1 * yn1 + c2 * yn2 + 32) >> 6);
+                if (sample < -32768)
+                {
+                    sample = -32768;
+                }
+                else if (sample > 32767)
+                {
+                    sample = 32767;
+                }
+                yn2 = yn1;
+                yn1 = sample;
+                pcm.push_back((short)sample);
+            }
+        }
+        if (blk[1] & 1)
+        {
+            break;
+        }
+    }
+    if (pcm.empty())
+    {
+        return false;
+    }
+    pc_log("[cutscene] audio: %u chunks, %u ADPCM bytes, %u samples (%.2f s)", chunks,
+           (unsigned int)adpcm.size(), (unsigned int)pcm.size(), pcm.size() / 48000.0);
+    pc_audio_cutscene_play(pcm.data(), (unsigned int)pcm.size());
+    return true;
+}
+
 } // namespace
 
 // ------------------------------------------------------------------ C++ API
@@ -285,33 +532,37 @@ void xCutscene_Init(void* toc)
 
 xCutscene* xCutscene_Create(unsigned int id)
 {
+    pc_audio_cutscene_stop();
     xCutscene* csn = NULL;
     const unsigned char* tocEntry = NULL;
     if (!s_cutTocInfo)
     {
         return NULL;
     }
-    const unsigned char* p = s_cutTocInfo;
-    for (unsigned int i = 0; i < s_cutTocCount; i++)
+    if (!s_debugBypassToc)
     {
-        const xCutsceneInfo* tinfo = (const xCutsceneInfo*)p;
-        if (tinfo->Magic != 0x4E535443u || tinfo->HeaderSize < 0x50 || tinfo->HeaderSize > 0x100000)
+        const unsigned char* p = s_cutTocInfo;
+        for (unsigned int i = 0; i < s_cutTocCount; i++)
         {
-            pc_log("[cutscene] CTOC entry %u is invalid (magic %08X, header %X)", i,
-                   tinfo->Magic, tinfo->HeaderSize);
-            break;
+            const xCutsceneInfo* tinfo = (const xCutsceneInfo*)p;
+            if (tinfo->Magic != 0x4E535443u || tinfo->HeaderSize < 0x50 || tinfo->HeaderSize > 0x100000)
+            {
+                pc_log("[cutscene] CTOC entry %u is invalid (magic %08X, header %X)", i,
+                       tinfo->Magic, tinfo->HeaderSize);
+                break;
+            }
+            if (tinfo->AssetID == id)
+            {
+                tocEntry = p;
+                break;
+            }
+            p += tinfo->HeaderSize;
         }
-        if (tinfo->AssetID == id)
+        if (!tocEntry)
         {
-            tocEntry = p;
-            break;
+            pc_log("[cutscene] id %08X not in scene CTOC", id);
+            return NULL;
         }
-        p += tinfo->HeaderSize;
-    }
-    if (!tocEntry)
-    {
-        pc_log("[cutscene] id %08X not in scene CTOC", id);
-        return NULL;
     }
 
     void* data = NULL;
@@ -378,8 +629,19 @@ xCutscene* xCutscene_Create(unsigned int id)
     csn->PlaybackSpeed = 1.0f;
     xSndStopAll();
     xSndUpdate(0.0f);
+    pc_audio_cutscene_stop();
     pc_log("[cutscene] created %08X from %s (%u bytes, %u models, %u frames, %u blocks, %u breaks)",
            id, source, size, info->NumData, info->NumTime, info->NumTime, info->BreakCount);
+    return csn;
+}
+
+// Test hook (PC_CUTSCENE): create a CSN from the ISO without the scene CTOC,
+// so any cutscene can be played in-game for testing.
+xCutscene* xCutscene_DebugCreate(unsigned int id)
+{
+    s_debugBypassToc = true;
+    xCutscene* csn = xCutscene_Create(id);
+    s_debugBypassToc = false;
     return csn;
 }
 
@@ -494,6 +756,7 @@ signed int xCutscene_LoadStep(xCutscene* csn)
     csn->Ready = 1;
     pc_log("[cutscene] ready: %u models loaded (%u failed), block 0 %u bytes, first %.2f..%.2f, %u records",
            loaded, failed, csn->playSize, csn->Play->StartTime, csn->Play->EndTime, csn->Play->NumData);
+    startCutsceneAudio(csn);
     return 1;
 }
 
@@ -644,17 +907,56 @@ void xCutscene_Render(xCutscene* csn)
         return;
     }
     float camTime = snapCameraTime(csn, csn->CamTime);
-    const unsigned char* recBase = (const unsigned char*)csn->Play;
+    const unsigned char* block = (const unsigned char*)csn->Play;
+    const unsigned char* blockEnd = block + csn->playSize;
+    const unsigned int maxMorphs = 64;
+    CutMorph morphs[maxMorphs];
+    memset(morphs, 0, sizeof(morphs));
+
+    // DataType 4 records follow the models in a time block, so collect each
+    // model's current morph targets before drawing the models below.
+    const unsigned char* recBase = block;
+    for (unsigned int i = 0; i < csn->Play->NumData; i++)
+    {
+        if (recBase + 32 > blockEnd)
+        {
+            break;
+        }
+        const xCutsceneData* rec = (const xCutsceneData*)(recBase + 16);
+        if (rec->DataType == 1)
+        {
+            break;
+        }
+        const unsigned char* payload = recBase + 32;
+        if (rec->DataType == 4 && rec->AssetID < maxMorphs &&
+            rec->ChunkSize <= (unsigned int)(blockEnd - payload))
+        {
+            setupCutMorph(payload, rec->ChunkSize, camTime, &morphs[rec->AssetID]);
+        }
+        unsigned long long step = ((unsigned long long)rec->ChunkSize + 15ull) & ~15ull;
+        if (step > (unsigned long long)(blockEnd - (const unsigned char*)rec))
+        {
+            break;
+        }
+        recBase = (const unsigned char*)rec + step;
+    }
+
+    recBase = block;
     unsigned int modelIndex = 0;
     for (unsigned int i = 0; i < csn->Play->NumData; i++)
     {
+        if (recBase + 32 > blockEnd)
+        {
+            break;
+        }
         const xCutsceneData* rec = (const xCutsceneData*)(recBase + 16);
         const unsigned char* payload = recBase + 32;
         if (rec->DataType == 1)
         {
             break;
         }
-        if (rec->DataType == 2)
+        if (rec->DataType == 2 && rec->ChunkSize >= 0x14 &&
+            rec->ChunkSize <= (unsigned int)(blockEnd - payload))
         {
             RpAtomic* model = modelForRecord(csn, rec);
             if (model)
@@ -664,12 +966,28 @@ void xCutscene_Render(xCutscene* csn)
                 memset(animMat, 0, sizeof(animMat));
                 csCalcAnimMatrices(animMat, model, (xCutsceneAnimHdr*)payload,
                                    camTime - csn->Play->StartTime);
+                CutMorph* morph = modelIndex < maxMorphs ? &morphs[modelIndex] : NULL;
                 unsigned int atomicIndex = 0;
                 for (RpAtomic* a = model; a != NULL; a = iModelFile_RWMultiAtomic(a))
                 {
                     if (mask & (1u << (atomicIndex & 31u)))
                     {
-                        if (!iModelCull(a, animMat))
+                        if (morph && morph->valid && iModelVertCount(a) == morph->numVerts)
+                        {
+                            if (!iModelCull(a, animMat))
+                            {
+                                if (modelIndex < 32 && !(csn->morphLogMask & (1u << modelIndex)))
+                                {
+                                    csn->morphLogMask |= 1u << modelIndex;
+                                    pc_log("[cutscene] morph: model %u atomic %u (%u verts, w %d/%d)",
+                                           modelIndex, atomicIndex, morph->numVerts,
+                                           (int)morph->weights[0], (int)morph->weights[1]);
+                                }
+                                iMorphRender(a, animMat, morph->vArray, morph->weights, 0,
+                                             morph->scale);
+                            }
+                        }
+                        else if (!iModelCull(a, animMat))
                         {
                             iModelRender(a, animMat);
                         }
@@ -677,9 +995,17 @@ void xCutscene_Render(xCutscene* csn)
                     atomicIndex++;
                 }
             }
+        }
+        if (rec->DataType == 2)
+        {
             modelIndex++;
         }
-        recBase = (const unsigned char*)rec + ((rec->ChunkSize + 15u) & ~15u);
+        unsigned long long step = ((unsigned long long)rec->ChunkSize + 15ull) & ~15ull;
+        if (step > (unsigned long long)(blockEnd - (const unsigned char*)rec))
+        {
+            break;
+        }
+        recBase = (const unsigned char*)rec + step;
     }
 }
 
@@ -689,6 +1015,7 @@ signed int xCutscene_Destroy(xCutscene* csn)
     {
         return 1;
     }
+    pc_audio_cutscene_stop();
     if (csn->models && csn->modelOwned)
     {
         for (unsigned int i = 0; i < csn->numModels; i++)
