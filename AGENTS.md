@@ -10,8 +10,14 @@ Nothing is public until the draft is reviewed and published by hand. Once the
 draft has been created, the same workflow merges the tag into `pc-port`, the
 branch every later release is cut from. A merge conflict fails the job and
 leaves `pc-port` unchanged; resolve it by hand.
-`workflow_dispatch` runs the build and verification without creating a
-release.
+Pushes to `pc-port` run the same build, tests, packaging and archive checks
+without creating a release. `workflow_dispatch` runs the build and verification
+without creating a release, and builds the archive twice to check
+reproducibility.
+
+All release builds must run in GitHub Actions. Never publish an archive built
+locally. The tag workflow's artifact and its hash are the only valid release
+archive and checksum.
 
 Every release needs:
 
@@ -48,9 +54,10 @@ The capture check (`pc/tools/captures.py`) needs the extracted disc and a GPU,
 so CI always passes `--no-captures`: run the visual check locally before
 tagging.
 
-`python pc/tools/package.py` still builds and packages the archive by hand (it
-prints the SHA-256 and writes the `.sha256` beside it), which is how a local
-test build is checked.
+`python pc/tools/package.py` can still build and package an archive by hand for
+local testing (it prints the SHA-256 and writes the `.sha256` beside it), but
+that archive is only for checking the build. Do not upload or publish it as a
+release; every published archive must come from the GitHub Actions workflow.
 
 The checksum is how downloaders verify the archive: the unsigned MinGW builds
 draw generic antivirus flags (see `docs/false-positive-reports.md`).

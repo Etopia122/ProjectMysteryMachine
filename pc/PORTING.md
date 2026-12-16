@@ -96,7 +96,7 @@ Graphics, Controls, Launch options) and needs no extra art files; every button, 
 slider is drawn by the launcher itself.
 
 `python pc/tools/package.py` puts the release folder and archive together in
-`build/dist/ProjectMysteryMachine` (+ `.zip`): both programs
+`build/dist/ProjectMysteryMachine` (+ `.zip`) for local testing only: both programs
 stripped, SDL2.dll,
 libwinpthread-1.dll, a read-me and the SDL2/FFmpeg/winpthread licences; no game
 data, and `recomplauncher.json` beside the programs, which
@@ -109,10 +109,12 @@ badge), runs `scooby_launcher.exe --extract` as the windowless setup step into
 `data/`, starts `scooby.exe`, and exposes the display/graphics settings in
 `scooby.ini` on the game's page. Without RecompLauncher nothing changes: the
 launcher and the game start exactly as before. The PC release workflow builds this archive on a tag
-(`v*`) and attaches it to the GitHub release; `.github/workflows/3ds-build.yml`
-is separate and only uploads a `.3dsx` artifact. The first tag therefore
-publishes the launcher and game together in `ProjectMysteryMachine.zip`, with
-no assets.
+(`v*`) and attaches it to the GitHub release; it also builds and checks the
+archive on pushes to `pc-port`. Do not publish a locally built archive: every
+release archive and checksum must come from GitHub Actions.
+`.github/workflows/3ds-build.yml` is separate and only uploads a `.3dsx`
+artifact. The first tag therefore publishes the launcher and game together in
+`ProjectMysteryMachine.zip`, with no assets.
 
 For a clean PC-only build:
 
