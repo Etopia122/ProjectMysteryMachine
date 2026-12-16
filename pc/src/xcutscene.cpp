@@ -535,7 +535,7 @@ xCutscene* xCutscene_Create(unsigned int id)
     pc_audio_cutscene_stop();
     xCutscene* csn = NULL;
     const unsigned char* tocEntry = NULL;
-    if (!s_cutTocInfo)
+    if (!s_debugBypassToc && !s_cutTocInfo)
     {
         return NULL;
     }
@@ -627,6 +627,11 @@ xCutscene* xCutscene_Create(unsigned int id)
         return NULL;
     }
     csn->PlaybackSpeed = 1.0f;
+    const char* debugSpeed = getenv("PC_CUTSCENE_SPEED");
+    if (debugSpeed && atof(debugSpeed) > 0.0)
+    {
+        csn->PlaybackSpeed = (float)atof(debugSpeed);
+    }
     xSndStopAll();
     xSndUpdate(0.0f);
     pc_audio_cutscene_stop();
