@@ -31,7 +31,6 @@ void iAnimEval(void* RawData, float time, unsigned int flags, _xVec3* tran, _xQu
 unsigned int iModelNumBones(RpAtomic* model);
 void iModelQuatToMat(_xQuat* quat, _xVec3* tran, RwMatrixTag* mat);
 void iModelAnimMatrices(RpAtomic* model, _xQuat* quat, _xVec3* tran, RwMatrixTag* mat);
-signed int iModelCull(RpAtomic* model, RwMatrixTag* mat);
 void iModelRender(RpAtomic* model, RwMatrixTag* mat);
 RpAtomic* iModelFileNew(void* buffer, unsigned int size);
 RpAtomic* iModelFile_RWMultiAtomic(RpAtomic* model);
@@ -131,6 +130,10 @@ public:
     xCutsceneTime* blockA;
     xCutsceneTime* blockB;
     unsigned int morphLogMask;
+    unsigned char cameraSaved;
+    _xMat4x3 savedCameraMat;
+    _xQuat savedCameraRot;
+    float savedCameraFov;
 };
 
 namespace {
@@ -758,6 +761,10 @@ signed int xCutscene_LoadStep(xCutscene* csn)
     csn->PlayIndex = 0;
     csn->Time = 0.0f;
     csn->CamTime = 0.0f;
+    csn->savedCameraMat = globals.camera.hi_cam.mat;
+    csn->savedCameraRot = globals.camera.hi_cam.rot;
+    csn->savedCameraFov = globals.camera.hi_cam.fov;
+    csn->cameraSaved = 1;
     csn->Ready = 1;
     pc_log("[cutscene] ready: %u models loaded (%u failed), block 0 %u bytes, first %.2f..%.2f, %u records",
            loaded, failed, csn->playSize, csn->Play->StartTime, csn->Play->EndTime, csn->Play->NumData);
@@ -977,22 +984,22 @@ void xCutscene_Render(xCutscene* csn)
                 {
                     if (mask & (1u << (atomicIndex & 31u)))
                     {
+                        // Do not cull atomics here: iModelCull tests the bind-pose
+                        // bounding sphere, and an animated limb or head can move
+                        // outside it (for example while a character bends over).
                         if (morph && morph->valid && iModelVertCount(a) == morph->numVerts)
                         {
-                            if (!iModelCull(a, animMat))
+                            if (modelIndex < 32 && !(csn->morphLogMask & (1u << modelIndex)))
                             {
-                                if (modelIndex < 32 && !(csn->morphLogMask & (1u << modelIndex)))
-                                {
-                                    csn->morphLogMask |= 1u << modelIndex;
-                                    pc_log("[cutscene] morph: model %u atomic %u (%u verts, w %d/%d)",
-                                           modelIndex, atomicIndex, morph->numVerts,
-                                           (int)morph->weights[0], (int)morph->weights[1]);
-                                }
-                                iMorphRender(a, animMat, morph->vArray, morph->weights, 0,
-                                             morph->scale);
+                                csn->morphLogMask |= 1u << modelIndex;
+                                pc_log("[cutscene] morph: model %u atomic %u (%u verts, w %d/%d)",
+                                       modelIndex, atomicIndex, morph->numVerts,
+                                       (int)morph->weights[0], (int)morph->weights[1]);
                             }
+                            iMorphRender(a, animMat, morph->vArray, morph->weights, 0,
+                                         morph->scale);
                         }
-                        else if (!iModelCull(a, animMat))
+                        else
                         {
                             iModelRender(a, animMat);
                         }
@@ -1012,6 +1019,28 @@ void xCutscene_Render(xCutscene* csn)
         }
         recBase = (const unsigned char*)rec + step;
     }
+}
+
+void xCutscene_RestoreCamera(xCutscene* csn)
+{
+    if (!csn || !csn->cameraSaved)
+    {
+        return;
+    }
+    csn->cameraSaved = 0;
+    // Put the gameplay camera back the way the cutscene found it. The
+    // cutscene camera track overwrites the field of view every frame, so
+    // without this the next gameplay scene stays zoomed in.
+    globals.camera.hi_cam.mat = csn->savedCameraMat;
+    globals.camera.hi_cam.rot = csn->savedCameraRot;
+    globals.camera.hi_cam.fov = csn->savedCameraFov;
+    gCameraLastFov = 0.0f;
+    if (globals.camera.lo_cam)
+    {
+        iCameraUpdatePos(globals.camera.lo_cam, &globals.camera.hi_cam.mat);
+        iCameraSetFOV(globals.camera.lo_cam, globals.camera.hi_cam.fov);
+    }
+    pc_log("[cutscene] camera restored (fov %.2f)", csn->savedCameraFov);
 }
 
 signed int xCutscene_Destroy(xCutscene* csn)

@@ -80,6 +80,7 @@ signed int xCutscene_IsReady(xCutscene* csn);
 float xCutscene_GetTime(xCutscene* csn);
 void xCutscene_SetCamera(xCutscene* csn);
 void xCutscene_Render(xCutscene* csn);
+void xCutscene_RestoreCamera(xCutscene* csn);
 #endif
 
 void zMusicPause();
@@ -301,6 +302,7 @@ void zCutsceneMgrUpdate(xBase* to, _xScene* sc, float dt)
                 return;
             }
         }
+        xCutscene_RestoreCamera(t->csn);
         xCutscene_Destroy(t->csn);
         t->csn = 0;
         t->state &= ~4;
