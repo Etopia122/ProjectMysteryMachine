@@ -574,7 +574,8 @@ xCutscene* xCutscene_Create(unsigned int id)
     char source[160];
     if (!pc_ps2_load_csn(id, &data, &size, source, sizeof(source)))
     {
-        pc_log("[cutscene] id %08X: no PS2 CSN data (set PC_PS2_ISO); using FMV fallback", id);
+        pc_log("[cutscene] id %08X: no PS2 CSN data (extract the PS2 ISO in the launcher or set PC_PS2_ISO); "
+               "using FMV fallback", id);
         return NULL;
     }
     if (size < 0x50 || *(unsigned int*)data != 0x4E535443u)

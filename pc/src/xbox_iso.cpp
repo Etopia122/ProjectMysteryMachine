@@ -2,9 +2,12 @@
 //
 // The GameCube H001 HIP has an empty MAPR asset; the Xbox release keeps the
 // material-to-surface entries, including the Creeper window's animated surface.
-// This reads that map from the Xbox ISO at runtime. The Xbox BSP material names
-// align to the GameCube world materials by name, because the two worlds number
-// their materials differently.
+// The launcher extracts the H001 BSP and MAPR assets from an Xbox ISO into
+// <data>/xbox/h001.bsp and h001.mapr; those files are used first. Without
+// them, an Xbox ISO still works (PC_XBOX_ISO, the launcher's game.xbox_iso
+// setting, data/xbox.iso, or Documents/Isos/xbox.iso). The Xbox BSP material
+// names align to the GameCube world materials by name, because the two worlds
+// number their materials differently.
 #include "pc_platform.h"
 #include "xbox_iso.h"
 
@@ -83,6 +86,16 @@ bool ends_with(const std::string& s, const char* tail)
     return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
 }
 
+// A path from scooby.ini: relative ones are beside the program, like game.data.
+std::string setting_path(const char* p)
+{
+    if (p[0] != '/' && p[0] != '\\' && !(p[1] && p[1] == ':'))
+    {
+        return std::string(pc_base_path()) + p;
+    }
+    return p;
+}
+
 std::string find_xbox_iso()
 {
     std::vector<std::string> candidates;
@@ -90,6 +103,11 @@ std::string find_xbox_iso()
     if (env && *env)
     {
         candidates.push_back(env);
+    }
+    const char* set = pc_setting_str("game.xbox_iso", NULL);
+    if (set && *set)
+    {
+        candidates.push_back(setting_path(set));
     }
     const char* data = pc_data_dir();
     if (data && *data)
@@ -389,6 +407,80 @@ bool parse_bsp_materials(const unsigned char* d, size_t size, std::vector<std::s
     return names.size() == count;
 }
 
+bool read_whole_file(FILE* fp, std::vector<unsigned char>& out)
+{
+    if (fseek(fp, 0, SEEK_END) != 0)
+    {
+        return false;
+    }
+    long size = ftell(fp);
+    if (size <= 0)
+    {
+        return false;
+    }
+    out.resize((size_t)size);
+    return read_at(fp, 0, out.data(), out.size());
+}
+
+// Reads the BSP material list and MAPR entries the launcher extracted from
+// the Xbox ISO into <data>/xbox/.
+bool load_extracted_h001()
+{
+    std::string dir = std::string(pc_data_dir()) + "/xbox/";
+    std::string bspPath = dir + "h001.bsp";
+    std::string maprPath = dir + "h001.mapr";
+    FILE* fb = fopen(bspPath.c_str(), "rb");
+    FILE* fm = fopen(maprPath.c_str(), "rb");
+    if (!fb || !fm)
+    {
+        if (fb)
+        {
+            fclose(fb);
+        }
+        if (fm)
+        {
+            fclose(fm);
+        }
+        return false;
+    }
+    std::vector<unsigned char> bspData;
+    std::vector<unsigned char> maprData;
+    bool read = read_whole_file(fb, bspData) && read_whole_file(fm, maprData);
+    fclose(fb);
+    fclose(fm);
+    if (!read || maprData.size() < 8 || bspData.size() < 32)
+    {
+        pc_log("[xboxiso] extracted H001 data in '%s' is incomplete", dir.c_str());
+        return false;
+    }
+    uint32_t count = rd32le(maprData.data() + 4);
+    if (count > 512 || 8ull + (uint64_t)count * 8ull > maprData.size())
+    {
+        pc_log("[xboxiso] extracted H001 MAPR in '%s' is invalid", dir.c_str());
+        return false;
+    }
+    g_xbox.mapEntries.clear();
+    for (uint32_t i = 0; i < count; i++)
+    {
+        MapEntry e;
+        e.surfaceID = rd32le(&maprData[8 + i * 8]);
+        e.materialIndex = rd32le(&maprData[12 + i * 8]);
+        g_xbox.mapEntries.push_back(e);
+    }
+    g_xbox.materialNames.clear();
+    if (!parse_bsp_materials(bspData.data(), bspData.size(), g_xbox.materialNames))
+    {
+        g_xbox.mapEntries.clear();
+        g_xbox.materialNames.clear();
+        pc_log("[xboxiso] extracted H001 BSP material list in '%s' is unreadable", dir.c_str());
+        return false;
+    }
+    g_xbox.path = dir;
+    pc_log("[xboxiso] opened extracted H001 data in '%s': MAPR %u entries, %u materials", dir.c_str(), count,
+           (unsigned int)g_xbox.materialNames.size());
+    return true;
+}
+
 bool init_xbox()
 {
     if (g_xbox.tried)
@@ -396,6 +488,11 @@ bool init_xbox()
         return g_xbox.ok;
     }
     g_xbox.tried = true;
+    if (load_extracted_h001())
+    {
+        g_xbox.ok = true;
+        return true;
+    }
     g_xbox.path = find_xbox_iso();
     if (g_xbox.path.empty())
     {

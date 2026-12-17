@@ -89,9 +89,15 @@ FFmpeg, CMake falls back to MSYS2's shared FFmpeg (~70 DLLs).
 `scooby_launcher.exe` (pc/launcher, built with the game) is how players start:
 it extracts the game's files from their own disc image (USA, GIHE78; plain
 .iso/.gcm) into `data/` beside the program, edits `scooby.ini` and starts
-scooby.exe. `scooby_launcher --extract <image> [folder]` extracts without the
-window, printing `progress 0.42 ...` lines to stdout (or the terminal it was
-started from) for a caller that shows progress. The themed launcher uses a sidebar of case files (Game files, Display,
+scooby.exe. Optional PS2 and Xbox disc images can be chosen on the same page;
+the launcher then also copies what the game needs from them into `data/ps2/`
+(the realtime cutscenes) and `data/xbox/` (the H001 surface map), so the game
+does not need those images at runtime. Choosing only the PS2 and/or Xbox
+images (no GameCube image) refreshes that data in an existing `data/` folder
+without copying the game files again. `scooby_launcher --extract <image>
+[folder] [--ps2-iso <image>] [--xbox-iso <image>]` extracts without the window,
+printing `progress 0.42 ...` lines to stdout (or the terminal it was started
+from) for a caller that shows progress. The themed launcher uses a sidebar of case files (Game files, Mods, Display,
 Graphics, Controls, Launch options) and needs no extra art files; every button, checkbox and
 slider is drawn by the launcher itself.
 
@@ -198,10 +204,13 @@ second, `PC_PROBE=<sec>:x0,z0,x1,z1,n` casts vertical rays (all worlds),
 `PC_POSLOG=1|2|3|4` logs position (+animation, +collisions; 4: every frame), `PC_CHECKTRI=1`
 checks model collision triangles against their render meshes, `PC_SURFDUMP=<sec>`
 lists special surfaces, `PC_HILITE_MAT=<n>` paints a world material red, `PC_NOFMV=1` skips movies,
-`PC_PS2_ISO=<iso>` reads realtime PS2 cutscenes from a PS2 disc image (it also
-checks `ps2.iso` next to the game data and `Documents/Isos/ps2.iso`; without it
-cutscenes use the FMV fallback), `PC_XBOX_ISO=<iso>` reads the H001 material map
-from an Xbox disc image (it also checks `xbox.iso` next to the game data and
+`data/ps2/` (from the launcher's PS2 disc image option) holds the realtime PS2
+cutscenes; without it `PC_PS2_ISO=<iso>` reads them straight from a PS2 disc
+image (it also checks `game.ps2_iso`, `ps2.iso` next to the game data and
+`Documents/Isos/ps2.iso`; without any of them cutscenes use the FMV fallback).
+`data/xbox/` (from the launcher's Xbox disc image option) holds the H001
+material map; without it `PC_XBOX_ISO=<iso>` reads it from an Xbox disc image
+(it also checks `game.xbox_iso`, `xbox.iso` next to the game data and
 `Documents/Isos/xbox.iso`) so the Creeper window uses its animated surface,
 `PC_STATS=1` logs
 render stats, `PC_SHOT=frame[,step]` saves screenshots, `PC_WAV=1` records the

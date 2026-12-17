@@ -1,12 +1,15 @@
 // Minimal ISO9660 + PS2 HIP directory reader for runtime PS2 cutscene data.
 //
-// The PC port normally runs from extracted GameCube files, which have FMV
-// movies instead of the realtime cutscene data. When a PS2 ISO is available
-// (PC_PS2_ISO, data/ps2.iso, or Documents/Isos/ps2.iso) this finds the CSN
-// asset in the disc's HIP archives and returns it for pc/src/xcutscene.cpp.
+// The launcher extracts the cutscenes from a PS2 ISO into <data>/ps2/<ID>.csn;
+// those files are used first. Without them, a PS2 ISO still works
+// (PC_PS2_ISO, the launcher's game.ps2_iso setting, data/ps2.iso, or
+// Documents/Isos/ps2.iso): this finds the CSN asset in the disc's HIP archives
+// and returns it for pc/src/xcutscene.cpp.
 #include "pc_platform.h"
 #include "ps2_iso.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,6 +79,16 @@ bool read_at(FILE* fp, uint64_t off, void* dst, size_t n)
     return seek_at(fp, off) && fread(dst, 1, n, fp) == n;
 }
 
+// A path from scooby.ini: relative ones are beside the program, like game.data.
+std::string setting_path(const char* p)
+{
+    if (p[0] != '/' && p[0] != '\\' && !(p[1] && p[1] == ':'))
+    {
+        return std::string(pc_base_path()) + p;
+    }
+    return p;
+}
+
 std::string find_iso()
 {
     std::vector<std::string> candidates;
@@ -83,6 +96,11 @@ std::string find_iso()
     if (env && *env)
     {
         candidates.push_back(env);
+    }
+    const char* set = pc_setting_str("game.ps2_iso", NULL);
+    if (set && *set)
+    {
+        candidates.push_back(setting_path(set));
     }
     const char* data = pc_data_dir();
     if (data && *data)
@@ -109,6 +127,113 @@ std::string find_iso()
         }
     }
     return std::string();
+}
+
+// Extracted by the launcher: <data>/ps2/<ASSETID>.csn, the CSN asset bytes.
+std::string extracted_csn_path(unsigned int assetID)
+{
+    char name[32];
+    snprintf(name, sizeof(name), "ps2/%08X.csn", assetID);
+    return std::string(pc_data_dir()) + "/" + name;
+}
+
+bool load_extracted_csn(unsigned int assetID, void** data, unsigned int* sizeOut, char* sourceOut,
+                        unsigned int sourceOutSize)
+{
+    std::string path = extracted_csn_path(assetID);
+    FILE* fp = fopen(path.c_str(), "rb");
+    if (!fp)
+    {
+        return false;
+    }
+    long size = -1;
+    if (fseek(fp, 0, SEEK_END) == 0)
+    {
+        size = ftell(fp);
+    }
+    if (size < 0x50 || fseek(fp, 0, SEEK_SET) != 0)
+    {
+        fclose(fp);
+        return false;
+    }
+    unsigned char* buf = (unsigned char*)malloc((size_t)size);
+    if (!buf || fread(buf, 1, (size_t)size, fp) != (size_t)size)
+    {
+        free(buf);
+        fclose(fp);
+        return false;
+    }
+    fclose(fp);
+    if (rd32le(buf) != 0x4E535443u || rd32le(buf + 4) != assetID)
+    {
+        pc_log("[ps2iso] '%s' is not cutscene %08X", path.c_str(), assetID);
+        free(buf);
+        return false;
+    }
+    if (sourceOut && sourceOutSize)
+    {
+        snprintf(sourceOut, sourceOutSize, "ps2/%08X.csn", assetID);
+    }
+    *data = buf;
+    *sizeOut = (unsigned int)size;
+    return true;
+}
+
+// The CSN header names its sound on the left (and sometimes right) tracks.
+bool sound_matches(const unsigned char* hdr, const char* soundName)
+{
+    return strncmp((const char*)hdr + 0x30, soundName, 16) == 0 ||
+           strncmp((const char*)hdr + 0x40, soundName, 16) == 0;
+}
+
+// Finds a cutscene by its sound name among the launcher's extracted files.
+bool find_extracted_csn_by_sound(const char* soundName, unsigned int* assetIDOut)
+{
+    std::string dir = std::string(pc_data_dir()) + "/ps2";
+    DIR* d = opendir(dir.c_str());
+    if (!d)
+    {
+        return false;
+    }
+    bool found = false;
+    struct dirent* e;
+    while (!found && (e = readdir(d)) != NULL)
+    {
+        const char* name = e->d_name;
+        if (strlen(name) != 12 || name[8] != '.' || (name[9] != 'c' && name[9] != 'C') ||
+            (name[10] != 's' && name[10] != 'S') || (name[11] != 'n' && name[11] != 'N'))
+        {
+            continue;
+        }
+        bool hex = true;
+        for (int i = 0; i < 8 && hex; i++)
+        {
+            hex = isxdigit((unsigned char)name[i]) != 0;
+        }
+        if (!hex)
+        {
+            continue;
+        }
+        unsigned int aid = (unsigned int)strtoul(std::string(name, name + 8).c_str(), NULL, 16);
+        std::string path = dir + "/" + name;
+        unsigned char hdr[0x50];
+        FILE* fp = fopen(path.c_str(), "rb");
+        if (fp && fread(hdr, 1, sizeof(hdr), fp) == sizeof(hdr) && rd32le(hdr) == 0x4E535443u &&
+            rd32le(hdr + 4) == aid && sound_matches(hdr, soundName))
+        {
+            if (assetIDOut)
+            {
+                *assetIDOut = aid;
+            }
+            found = true;
+        }
+        if (fp)
+        {
+            fclose(fp);
+        }
+    }
+    closedir(d);
+    return found;
 }
 
 void scan_directory(FILE* fp, uint32_t lba, uint32_t size, const std::string& prefix,
@@ -321,6 +446,10 @@ extern "C" int pc_ps2_load_csn(unsigned int assetID, void** data, unsigned int* 
     {
         sourceOut[0] = 0;
     }
+    if (load_extracted_csn(assetID, data, sizeOut, sourceOut, sourceOutSize))
+    {
+        return 1;
+    }
     if (!init_iso())
     {
         return 0;
@@ -353,7 +482,20 @@ extern "C" int pc_ps2_load_csn(unsigned int assetID, void** data, unsigned int* 
 
 extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* assetIDOut)
 {
-    if (!soundName || !*soundName || !init_iso())
+    if (!soundName || !*soundName)
+    {
+        return 0;
+    }
+    unsigned int extracted = 0;
+    if (find_extracted_csn_by_sound(soundName, &extracted))
+    {
+        if (assetIDOut)
+        {
+            *assetIDOut = extracted;
+        }
+        return 1;
+    }
+    if (!init_iso())
     {
         return 0;
     }
@@ -366,8 +508,7 @@ extern "C" int pc_ps2_find_csn_by_sound(const char* soundName, unsigned int* ass
         {
             continue;
         }
-        const char* left = (const char*)(hdr + 0x30);
-        if (strncmp(left, soundName, 16) == 0)
+        if (sound_matches(hdr, soundName))
         {
             if (assetIDOut)
             {

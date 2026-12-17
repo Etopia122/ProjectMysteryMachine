@@ -1,9 +1,10 @@
 // Project: Mystery Machine - the PC port of Scooby-Doo! Night of 100 Frights.
 //
 // Extracts the game's files from the player's own disc image (USA, GIHE78)
-// into data/ beside the program, edits scooby.ini (display, graphics and
-// control settings, read by pc/src/settings.cpp) and starts scooby.exe.
-// Native Win32; SDL2 only to read controller buttons for remapping.
+// into data/ beside the program, extracts the cutscene data and H001 surface
+// map from optional PS2 and Xbox disc images, edits scooby.ini (display,
+// graphics and control settings, read by pc/src/settings.cpp) and starts
+// scooby.exe. Native Win32; SDL2 only to read controller buttons for remapping.
 #define SDL_MAIN_HANDLED
 #ifndef UNICODE
 #define UNICODE
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <string.h>
 #include <vector>
 
 // ---------------------------------------------------------------- strings
@@ -308,6 +310,7 @@ enum { WM_EXTRACT_PROGRESS = WM_APP + 1, WM_EXTRACT_DONE };
 struct ExtractJob
 {
     std::wstring iso, out;
+    std::wstring ps2Iso, xboxIso; // optional: realtime cutscene data and H001 surface map
     HWND notify;
 };
 
@@ -370,25 +373,604 @@ static std::wstring check_disc(FILE* f)
     return L"";
 }
 
+// ---------------------------------------------------------------- PS2 and Xbox data
+// The game plays the PS2 release's realtime cutscenes from CSN assets inside
+// the PS2 disc's HIP archives, and reads the H001 material map (BSP + MAPR
+// assets) from the Xbox release's H0/h001.HIP for the Creeper window. The
+// launcher copies just those pieces into data/ps2/ and data/xbox/, so the game
+// does not need the PS2 or Xbox disc image at runtime.
+
+struct CsnAsset
+{
+    unsigned int id;
+    unsigned long long offset; // in the PS2 image
+    unsigned int size;
+};
+
+struct IsoEntry
+{
+    std::string path;
+    unsigned long long offset;
+    unsigned int size;
+};
+
+struct XboxH001
+{
+    unsigned long long bspOffset, maprOffset;
+    unsigned int bspSize, maprSize;
+};
+
+struct XboxAsset
+{
+    unsigned int id;
+    char type[5];
+    unsigned int offset;
+    unsigned int size;
+};
+
+static unsigned int le32(const unsigned char* p)
+{
+    return (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16 | (unsigned)p[3] << 24;
+}
+
+static unsigned short le16(const unsigned char* p)
+{
+    return (unsigned short)(p[0] | p[1] << 8);
+}
+
+static bool seek64(FILE* f, unsigned long long off)
+{
+    return _fseeki64(f, (__int64)off, SEEK_SET) == 0;
+}
+
+static bool read64(FILE* f, unsigned long long off, void* dst, size_t n)
+{
+    return seek64(f, off) && fread(dst, 1, n, f) == n;
+}
+
+// ISO9660 directory walk of a PS2 image, collecting its .hip files.
+static void ps2_scan_dir(FILE* f, unsigned int lba, unsigned int size, const std::string& prefix,
+                         std::vector<IsoEntry>& files, int depth)
+{
+    if (depth > 8 || size == 0 || size > 8u * 1024u * 1024u)
+    {
+        return;
+    }
+    std::vector<unsigned char> data(size);
+    if (!read64(f, (unsigned long long)lba * 2048ull, data.data(), data.size()))
+    {
+        return;
+    }
+    size_t o = 0;
+    while (o < data.size())
+    {
+        unsigned char len = data[o];
+        if (len == 0)
+        {
+            size_t next = (o / 2048u + 1u) * 2048u;
+            if (next <= o)
+            {
+                break;
+            }
+            o = next;
+            continue;
+        }
+        if (len < 34 || o + len > data.size())
+        {
+            break;
+        }
+        const unsigned char* rec = &data[o];
+        unsigned int extent = le32(rec + 2);
+        unsigned int extentSize = le32(rec + 10);
+        unsigned char flags = rec[25];
+        unsigned char nameLen = rec[32];
+        if (33u + nameLen > len)
+        {
+            break;
+        }
+        if (nameLen == 1 && (rec[33] == 0 || rec[33] == 1))
+        {
+            o += len;
+            continue;
+        }
+        std::string name((const char*)rec + 33, nameLen);
+        size_t semi = name.find(';');
+        if (semi != std::string::npos)
+        {
+            name.resize(semi);
+        }
+        std::string full = prefix + name;
+        if (flags & 2)
+        {
+            ps2_scan_dir(f, extent, extentSize, full + "/", files, depth + 1);
+        }
+        else
+        {
+            IsoEntry e;
+            e.path = full;
+            e.offset = (unsigned long long)extent * 2048ull;
+            e.size = extentSize;
+            files.push_back(e);
+        }
+        o += len;
+    }
+}
+
+// Lists the CSN cutscene assets in a PS2 ISO of the game. "" when fine.
+static std::wstring scan_ps2_iso(FILE* f, std::vector<CsnAsset>& out)
+{
+    unsigned char pvd[2048];
+    if (!read64(f, 16ull * 2048ull, pvd, sizeof(pvd)) || memcmp(pvd + 1, "CD001", 5) != 0)
+    {
+        return L"This file is not a PS2 disc image (it has no ISO9660 file system).";
+    }
+    std::vector<IsoEntry> files;
+    ps2_scan_dir(f, le32(pvd + 156 + 2), le32(pvd + 156 + 10), std::string(), files, 0);
+    // The game's PS2 discs carry the volume label HEAVYIRON_SCOOBY; an image
+    // with another label is still accepted when SYSTEM.CNF names one of its
+    // discs (SLUS-20349 USA, SLES-51017/51018/51019 PAL).
+    bool ours = false;
+    {
+        std::string vol;
+        for (int i = 0; i < 32 && pvd[40 + i] && pvd[40 + i] != ' '; i++)
+        {
+            vol += (char)pvd[40 + i];
+        }
+        ours = vol == "HEAVYIRON_SCOOBY";
+    }
+    for (size_t i = 0; i < files.size() && !ours; i++)
+    {
+        std::string name = files[i].path;
+        for (size_t k = 0; k < name.size(); k++)
+        {
+            if (name[k] >= 'a' && name[k] <= 'z')
+            {
+                name[k] = (char)(name[k] - 'a' + 'A');
+            }
+        }
+        if (name != "SYSTEM.CNF")
+        {
+            continue;
+        }
+        char boot[256];
+        size_t len = files[i].size < sizeof(boot) - 1 ? files[i].size : sizeof(boot) - 1;
+        if (!read64(f, files[i].offset, boot, len))
+        {
+            continue;
+        }
+        boot[len] = 0;
+        static const char* const ids[] = { "SLUS_203.49", "SLES_510.17", "SLES_510.18", "SLES_510.19" };
+        for (int k = 0; k < 4 && !ours; k++)
+        {
+            ours = strstr(boot, ids[k]) != NULL;
+        }
+    }
+    if (!ours)
+    {
+        return L"This PS2 disc image is not Scooby-Doo! Night of 100 Frights (the PS2 release is SLUS-20349).";
+    }
+    for (size_t i = 0; i < files.size(); i++)
+    {
+        const IsoEntry& e = files[i];
+        if (e.path.size() < 4)
+        {
+            continue;
+        }
+        std::string tail = e.path.substr(e.path.size() - 4);
+        for (size_t k = 0; k < tail.size(); k++)
+        {
+            if (tail[k] >= 'A' && tail[k] <= 'Z')
+            {
+                tail[k] = (char)(tail[k] - 'A' + 'a');
+            }
+        }
+        if (tail != ".hip")
+        {
+            continue;
+        }
+        unsigned int headSize = e.size < 512u * 1024u ? e.size : 512u * 1024u;
+        if (headSize < 0x60)
+        {
+            continue;
+        }
+        std::vector<unsigned char> head(headSize);
+        if (!read64(f, e.offset, head.data(), head.size()))
+        {
+            continue;
+        }
+        for (size_t p = 0; p + 36 <= head.size();)
+        {
+            size_t j = p;
+            while (j + 36 <= head.size() && memcmp(&head[j], "AHDR", 4) != 0)
+            {
+                j++;
+            }
+            if (j + 36 > head.size())
+            {
+                break;
+            }
+            unsigned int chunk = be32(&head[j + 4]);
+            unsigned int aid = be32(&head[j + 8]);
+            const unsigned char* typ = &head[j + 12];
+            unsigned int aoff = be32(&head[j + 16]);
+            unsigned int asz = be32(&head[j + 20]);
+            bool csn = typ[0] == 'C' && typ[1] == 'S' && typ[2] == 'N' && (typ[3] == ' ' || typ[3] == 0);
+            if (csn && chunk >= 24 && asz >= 0x50 && aoff < e.size && asz <= e.size - aoff)
+            {
+                bool seen = false;
+                for (size_t k = 0; k < out.size(); k++)
+                {
+                    seen = seen || out[k].id == aid;
+                }
+                unsigned char magic[4];
+                if (!seen && read64(f, e.offset + aoff, magic, sizeof(magic)) && memcmp(magic, "CTSN", 4) == 0)
+                {
+                    CsnAsset c = { aid, e.offset + aoff, asz };
+                    out.push_back(c);
+                }
+            }
+            p = j + 4;
+        }
+    }
+    if (out.empty())
+    {
+        return L"The PS2 disc image has no cutscene data (it must be Scooby-Doo! Night of 100 Frights for PS2).";
+    }
+    return L"";
+}
+
+static std::string xbox_lower(const std::string& s)
+{
+    std::string out = s;
+    for (size_t i = 0; i < out.size(); i++)
+    {
+        if (out[i] >= 'A' && out[i] <= 'Z')
+        {
+            out[i] = (char)(out[i] - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
+static bool xbox_ends_with(const std::string& s, const char* tail)
+{
+    size_t n = strlen(tail);
+    return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
+}
+
+// Walks an XDVDFS directory tree for H0/h001.HIP, like pc/src/xbox_iso.cpp.
+static bool xbox_find_file(FILE* f, unsigned long long base, unsigned int sector, unsigned int size,
+                           const std::string& prefix, unsigned long long* fileOff, unsigned int* fileSize,
+                           int depth)
+{
+    if (depth > 8 || size == 0 || size > 16u * 1024u * 1024u)
+    {
+        return false;
+    }
+    std::vector<unsigned char> data(size);
+    if (!read64(f, base + (unsigned long long)sector * 2048ull, data.data(), data.size()))
+    {
+        return false;
+    }
+    std::vector<unsigned char> seen(size / 4u + 1u, 0);
+    std::vector<unsigned int> stack;
+    stack.push_back(0);
+    while (!stack.empty())
+    {
+        unsigned int o = stack.back();
+        stack.pop_back();
+        if ((o & 3u) != 0 || o + 14u > size || (o / 4u) >= seen.size() || seen[o / 4u])
+        {
+            continue;
+        }
+        seen[o / 4u] = 1;
+        unsigned int left = le16(&data[o]);
+        unsigned int right = le16(&data[o + 2]);
+        unsigned int dsec = le32(&data[o + 4]);
+        unsigned int dsz = le32(&data[o + 8]);
+        unsigned char attr = data[o + 12];
+        unsigned int nlen = data[o + 13];
+        if (o + 14u + nlen > size || nlen == 0)
+        {
+            continue;
+        }
+        std::string name((const char*)&data[o + 14], nlen);
+        if (left != 0xFFFFu && left != 0)
+        {
+            stack.push_back(left * 4u);
+        }
+        if (right != 0xFFFFu && right != 0)
+        {
+            stack.push_back(right * 4u);
+        }
+        if (attr & 0x10u)
+        {
+            if (xbox_find_file(f, base, dsec, dsz, prefix + name + "/", fileOff, fileSize, depth + 1))
+            {
+                return true;
+            }
+            continue;
+        }
+        std::string path = xbox_lower(prefix + name);
+        if (xbox_ends_with(path, "h0/h001.hip"))
+        {
+            *fileOff = base + (unsigned long long)dsec * 2048ull;
+            *fileSize = dsz;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Finds the H001 BSP and MAPR assets in an Xbox ISO of the game. "" when fine.
+static std::wstring scan_xbox_iso(FILE* f, XboxH001& out)
+{
+    static const unsigned long long bases[] = { 0x18300000ull, 0ull };
+    unsigned long long base = 0;
+    unsigned int rootSector = 0, rootSize = 0;
+    bool found = false;
+    for (int i = 0; i < 2 && !found; i++)
+    {
+        unsigned char vol[32];
+        if (read64(f, bases[i] + 0x10000ull, vol, sizeof(vol)) && memcmp(vol, "MICROSOFT*XBOX*MEDIA", 20) == 0)
+        {
+            base = bases[i];
+            rootSector = le32(vol + 20);
+            rootSize = le32(vol + 24);
+            found = true;
+        }
+    }
+    if (!found)
+    {
+        return L"This file is not an Xbox disc image.";
+    }
+    unsigned long long hipOff = 0;
+    unsigned int hipSize = 0;
+    if (!xbox_find_file(f, base, rootSector, rootSize, std::string(), &hipOff, &hipSize, 0))
+    {
+        return L"The Xbox disc image has no H001 data (it must be Scooby-Doo! Night of 100 Frights for Xbox).";
+    }
+    unsigned int headSize = hipSize < 2u * 1024u * 1024u ? hipSize : 2u * 1024u * 1024u;
+    std::vector<unsigned char> head(headSize);
+    if (headSize < 36 || !read64(f, hipOff, head.data(), head.size()))
+    {
+        return L"The Xbox disc image's H001 data can't be read; the image may be incomplete.";
+    }
+    std::vector<XboxAsset> assets;
+    for (size_t i = 0; i + 36 <= head.size();)
+    {
+        size_t j = i;
+        while (j + 36 <= head.size() && memcmp(&head[j], "AHDR", 4) != 0)
+        {
+            j++;
+        }
+        if (j + 36 > head.size())
+        {
+            break;
+        }
+        XboxAsset a;
+        a.id = be32(&head[j + 8]);
+        memcpy(a.type, &head[j + 12], 4);
+        a.type[4] = 0;
+        a.offset = be32(&head[j + 16]);
+        a.size = be32(&head[j + 20]);
+        bool printable = true;
+        for (int k = 0; k < 4; k++)
+        {
+            printable = printable && a.type[k] >= 32 && a.type[k] <= 126;
+        }
+        if (printable && a.offset < hipSize && a.size <= hipSize - a.offset)
+        {
+            assets.push_back(a);
+        }
+        i = j + 4;
+    }
+    const XboxAsset* env = NULL;
+    for (size_t i = 0; i < assets.size() && !env; i++)
+    {
+        if (memcmp(assets[i].type, "ENV ", 4) == 0)
+        {
+            env = &assets[i];
+        }
+    }
+    if (!env || env->size < 0x40)
+    {
+        return L"The Xbox disc image's H001 data has no readable ENV asset.";
+    }
+    unsigned char envData[0x40];
+    if (!read64(f, hipOff + env->offset, envData, sizeof(envData)))
+    {
+        return L"The Xbox disc image's H001 data can't be read; the image may be incomplete.";
+    }
+    unsigned int bspID = le32(envData + 0x08);
+    unsigned int maprID = le32(envData + 0x34);
+    const XboxAsset* bsp = NULL;
+    const XboxAsset* mapr = NULL;
+    for (size_t i = 0; i < assets.size(); i++)
+    {
+        if (!bsp && assets[i].id == bspID && memcmp(assets[i].type, "BSP ", 4) == 0)
+        {
+            bsp = &assets[i];
+        }
+        if (!mapr && assets[i].id == maprID && memcmp(assets[i].type, "MAPR", 4) == 0)
+        {
+            mapr = &assets[i];
+        }
+    }
+    if (!bsp || !mapr || mapr->size < 8 || bsp->size < 32)
+    {
+        return L"The Xbox disc image's H001 data is missing its BSP or MAPR asset.";
+    }
+    out.bspOffset = hipOff + bsp->offset;
+    out.bspSize = bsp->size;
+    out.maprOffset = hipOff + mapr->offset;
+    out.maprSize = mapr->size;
+    return L"";
+}
+
+// --extract progress: a setup step reads one "progress 0.42 text" line per percent.
+static void report_extract_progress(const ExtractJob* job, unsigned long long done, unsigned long long total,
+                                    int& lastPermille, int& lastPercent, const char* label)
+{
+    int permille = total ? (int)(done * 1000 / total) : 0;
+    if (job->notify)
+    {
+        if (permille != lastPermille)
+        {
+            lastPermille = permille;
+            PostMessageW(job->notify, WM_EXTRACT_PROGRESS, permille, 0);
+        }
+    }
+    else if (permille / 10 != lastPercent)
+    {
+        lastPercent = permille / 10;
+        printf("progress %.2f %s\n", permille / 1000.0, label);
+        fflush(stdout);
+    }
+}
+
+static std::wstring copy_chunk(FILE* in, unsigned long long offset, unsigned int size, const std::wstring& path,
+                               unsigned long long& done, unsigned long long total, const ExtractJob* job,
+                               int& lastPermille, int& lastPercent, const char* label, std::vector<unsigned char>& buf)
+{
+    FILE* o = _wfopen(path.c_str(), L"wb");
+    if (!o || !seek64(in, offset))
+    {
+        if (o)
+        {
+            fclose(o);
+        }
+        return L"Can't write " + path + L".";
+    }
+    unsigned int left = size;
+    std::wstring err;
+    while (left)
+    {
+        size_t chunk = left < buf.size() ? left : buf.size();
+        if (fread(buf.data(), 1, chunk, in) != chunk)
+        {
+            err = L"The disc image ends early; it may be an incomplete dump.";
+            break;
+        }
+        if (fwrite(buf.data(), 1, chunk, o) != chunk)
+        {
+            err = L"Writing " + path + L" failed (is the disk full?).";
+            break;
+        }
+        left -= (unsigned int)chunk;
+        done += chunk;
+        report_extract_progress(job, done, total, lastPermille, lastPercent, label);
+    }
+    fclose(o);
+    return err;
+}
+
+static std::wstring extract_ps2_cutscenes(FILE* f, const std::vector<CsnAsset>& csns, const std::wstring& dir,
+                                          unsigned long long& done, unsigned long long total, const ExtractJob* job,
+                                          int& lastPermille, int& lastPercent)
+{
+    if (!make_dirs(dir))
+    {
+        return L"Can't create the folder " + dir + L".";
+    }
+    std::vector<unsigned char> buf(1 << 20);
+    for (size_t i = 0; i < csns.size(); i++)
+    {
+        wchar_t name[32];
+        swprintf(name, sizeof(name) / sizeof(name[0]), L"%08X.csn", csns[i].id);
+        std::wstring err = copy_chunk(f, csns[i].offset, csns[i].size, dir + L"\\" + name, done, total, job,
+                                      lastPermille, lastPercent, "Copying the cutscene data from the PS2 disc", buf);
+        if (!err.empty())
+        {
+            return err;
+        }
+    }
+    return L"";
+}
+
+static std::wstring extract_xbox_h001(FILE* f, const XboxH001& h, const std::wstring& dir,
+                                      unsigned long long& done, unsigned long long total, const ExtractJob* job,
+                                      int& lastPermille, int& lastPercent)
+{
+    if (!make_dirs(dir))
+    {
+        return L"Can't create the folder " + dir + L".";
+    }
+    std::vector<unsigned char> buf(1 << 20);
+    const char* label = "Copying the Creeper window data from the Xbox disc";
+    std::wstring err = copy_chunk(f, h.bspOffset, h.bspSize, dir + L"\\h001.bsp", done, total, job, lastPermille,
+                                  lastPercent, label, buf);
+    if (err.empty())
+    {
+        err = copy_chunk(f, h.maprOffset, h.maprSize, dir + L"\\h001.mapr", done, total, job, lastPermille,
+                         lastPercent, label, buf);
+    }
+    return err;
+}
+
 // Copies the disc's files into job->out (through job->out + ".partial", so a
-// stopped extraction leaves no half folder); "" when it worked. Progress goes
-// to job->notify as permille.
+// stopped extraction leaves no half folder), plus the cutscene data from the
+// PS2 image and the H001 surface map from the Xbox image when they are chosen;
+// "" when it worked. With no GameCube image, only the chosen PS2/Xbox data is
+// refreshed in the existing data folder. Progress goes to job->notify as
+// permille.
 static std::wstring extract_disc(const ExtractJob* job)
 {
     std::wstring err;
+    const bool full = !job->iso.empty();
     std::wstring tmp = job->out + L".partial";
-    FILE* f = _wfopen(job->iso.c_str(), L"rb");
+    FILE* f = NULL;
     std::vector<unsigned char> fst;
     unsigned int n = 0;
-    if (!f)
+    if (full)
     {
-        err = L"Can't open the disc image.";
+        f = _wfopen(job->iso.c_str(), L"rb");
+        if (!f)
+        {
+            err = L"Can't open the disc image.";
+        }
+        else
+        {
+            err = check_disc(f);
+        }
     }
-    else
+    else if (!is_game_dir(job->out))
     {
-        err = check_disc(f);
+        err = L"The game's files aren't extracted yet: choose your GameCube disc image and extract them first.";
     }
-    if (err.empty())
+    else if (job->ps2Iso.empty() && job->xboxIso.empty())
+    {
+        err = L"Choose a PS2 or Xbox disc image to extract.";
+    }
+    FILE* ps2 = NULL;
+    FILE* xbox = NULL;
+    std::vector<CsnAsset> csns;
+    XboxH001 xh = {};
+    if (err.empty() && !job->ps2Iso.empty())
+    {
+        ps2 = _wfopen(job->ps2Iso.c_str(), L"rb");
+        if (!ps2)
+        {
+            err = L"Can't open the PS2 disc image. Choose it again or clear the PS2 box.";
+        }
+        else
+        {
+            err = scan_ps2_iso(ps2, csns);
+        }
+    }
+    if (err.empty() && !job->xboxIso.empty())
+    {
+        xbox = _wfopen(job->xboxIso.c_str(), L"rb");
+        if (!xbox)
+        {
+            err = L"Can't open the Xbox disc image. Choose it again or clear the Xbox box.";
+        }
+        else
+        {
+            err = scan_xbox_iso(xbox, xh);
+        }
+    }
+    if (err.empty() && full)
     {
         unsigned char b[8];
         fseek(f, 0x424, SEEK_SET);
@@ -411,26 +993,40 @@ static std::wstring extract_disc(const ExtractJob* job)
     unsigned long long total = 0, done = 0;
     if (err.empty())
     {
-        for (unsigned int i = 1; i < n; i++)
+        if (full)
         {
-            if (!(fst[i * 12] & 1))
+            for (unsigned int i = 1; i < n; i++)
             {
-                total += be32(&fst[i * 12 + 8]);
+                if (!(fst[i * 12] & 1))
+                {
+                    total += be32(&fst[i * 12 + 8]);
+                }
             }
         }
-        delete_tree(tmp);
-        if (!make_dirs(tmp))
+        for (size_t i = 0; i < csns.size(); i++)
         {
-            err = L"Can't create the folder " + tmp + L".";
+            total += csns[i].size;
+        }
+        if (xbox)
+        {
+            total += (unsigned long long)xh.bspSize + xh.maprSize;
+        }
+        if (full)
+        {
+            delete_tree(tmp);
+            if (!make_dirs(tmp))
+            {
+                err = L"Can't create the folder " + tmp + L".";
+            }
         }
     }
-    if (err.empty())
+    int lastPermille = -1, lastPercent = -1;
+    if (err.empty() && full)
     {
         // Walk the file table: directories end at their 'next' index.
         std::vector<std::pair<unsigned int, std::wstring>> stack;
         stack.push_back(std::make_pair(n, tmp + L"\\"));
         std::vector<unsigned char> buf(1 << 20);
-        int lastPermille = -1, lastPercent = -1;
         size_t strt = (size_t)n * 12;
         for (unsigned int i = 1; i < n && err.empty(); i++)
         {
@@ -505,23 +1101,85 @@ static std::wstring extract_disc(const ExtractJob* job)
     {
         fclose(f);
     }
-    if (err.empty())
+    if (full)
     {
-        // Swap the finished folder in for any older one.
-        delete_tree(job->out);
-        if (!MoveFileW(tmp.c_str(), job->out.c_str()))
+        if (err.empty() && ps2)
         {
-            err = L"Can't rename " + tmp + L" to " + job->out + L".";
+            err = extract_ps2_cutscenes(ps2, csns, tmp + L"\\ps2", done, total, job, lastPermille, lastPercent);
         }
-        else if (!is_game_dir(job->out))
+        if (err.empty() && xbox)
         {
-            err = L"The files were copied, but boot.HIP or sd2.ini is missing from them.";
+            err = extract_xbox_h001(xbox, xh, tmp + L"\\xbox", done, total, job, lastPermille, lastPercent);
+        }
+        if (ps2)
+        {
+            fclose(ps2);
+        }
+        if (xbox)
+        {
+            fclose(xbox);
+        }
+        if (err.empty())
+        {
+            // Swap the finished folder in for any older one.
+            delete_tree(job->out);
+            if (!MoveFileW(tmp.c_str(), job->out.c_str()))
+            {
+                err = L"Can't rename " + tmp + L" to " + job->out + L".";
+            }
+            else if (!is_game_dir(job->out))
+            {
+                err = L"The files were copied, but boot.HIP or sd2.ini is missing from them.";
+            }
+        }
+        else
+        {
+            delete_tree(tmp);
+        }
+        return err;
+    }
+    // No GameCube image: refresh data/ps2 and/or data/xbox beside the existing
+    // game files, through partial folders so a failure leaves the old data alone.
+    std::wstring ps2Dir = job->out + L"\\ps2";
+    std::wstring xboxDir = job->out + L"\\xbox";
+    std::wstring ps2Tmp = ps2Dir + L".partial";
+    std::wstring xboxTmp = xboxDir + L".partial";
+    delete_tree(ps2Tmp);
+    delete_tree(xboxTmp);
+    if (err.empty() && ps2)
+    {
+        err = extract_ps2_cutscenes(ps2, csns, ps2Tmp, done, total, job, lastPermille, lastPercent);
+    }
+    if (err.empty() && xbox)
+    {
+        err = extract_xbox_h001(xbox, xh, xboxTmp, done, total, job, lastPermille, lastPercent);
+    }
+    if (ps2)
+    {
+        fclose(ps2);
+    }
+    if (xbox)
+    {
+        fclose(xbox);
+    }
+    if (err.empty() && ps2)
+    {
+        delete_tree(ps2Dir);
+        if (!MoveFileW(ps2Tmp.c_str(), ps2Dir.c_str()))
+        {
+            err = L"Can't replace " + ps2Dir + L".";
         }
     }
-    else
+    if (err.empty() && xbox)
     {
-        delete_tree(tmp);
+        delete_tree(xboxDir);
+        if (!MoveFileW(xboxTmp.c_str(), xboxDir.c_str()))
+        {
+            err = L"Can't replace " + xboxDir + L".";
+        }
     }
+    delete_tree(ps2Tmp);
+    delete_tree(xboxTmp);
     return err;
 }
 
@@ -545,6 +1203,8 @@ enum
     ID_NAV_LAUNCH,
     // Game files
     ID_GAME_INFO, ID_ISO_LABEL, ID_ISO_PATH, ID_ISO_BROWSE, ID_EXTRACT, ID_PROGRESS, ID_GAME_STATUS, ID_GAME_FOLDER, ID_SKIP_LOGOS, ID_GAME_NOTE, ID_LOGS,
+    ID_PS2_ISO_LABEL, ID_PS2_ISO_PATH, ID_PS2_ISO_BROWSE, ID_PS2_ISO_CLEAR,
+    ID_XBOX_ISO_LABEL, ID_XBOX_ISO_PATH, ID_XBOX_ISO_BROWSE, ID_XBOX_ISO_CLEAR,
     // Mods
     ID_MOD_INFO, ID_MOD_LIST, ID_MOD_IMPORT, ID_MOD_TOGGLE, ID_MOD_REMOVE, ID_MOD_FOLDER, ID_MOD_REFRESH,
     ID_MOD_PATH, ID_MOD_FOLDER_CHANGE, ID_MOD_SAVE_TITLE, ID_MOD_SAVE_PATH, ID_MOD_SAVE_BROWSE,
@@ -588,6 +1248,7 @@ static bool s_modsChanged, s_saveChanged;      // set by the page's Change/Defau
 static std::vector<ModInfo> s_mods;
 static bool s_modsBusy;
 static bool s_extracting;
+static bool s_extractFull; // last extraction included the GameCube disc
 static std::vector<std::pair<int, int>> s_resolutions;
 static int s_page = PAGE_GAME;
 static int s_hotButton;
@@ -681,6 +1342,15 @@ static HBRUSH field_brush() { return brush_for(&s_fieldBrush, kField); }
 static HBRUSH footer_brush() { return brush_for(&s_footerBrush, kBg); }
 
 static void set_text(int id, const std::wstring& t) { SetWindowTextW(item(id), t.c_str()); }
+
+static std::wstring get_text(int id)
+{
+    int n = GetWindowTextLengthW(item(id));
+    std::wstring t(n + 1, L'\0');
+    GetWindowTextW(item(id), &t[0], n + 1);
+    t.resize(n);
+    return t;
+}
 
 static void status(const std::wstring& t) { set_text(ID_STATUS, t); }
 
@@ -1741,6 +2411,19 @@ static void update_game_status()
     }
 }
 
+// Extract runs with a GameCube image (everything), or with only PS2/Xbox
+// images once the game files exist (refresh the cutscene/surface data).
+static void update_extract_button()
+{
+    if (s_extracting)
+    {
+        return;
+    }
+    bool gc = !get_text(ID_ISO_PATH).empty();
+    bool extras = !get_text(ID_PS2_ISO_PATH).empty() || !get_text(ID_XBOX_ISO_PATH).empty();
+    EnableWindow(item(ID_EXTRACT), gc || (extras && is_game_dir(resolve_dir(find_game_dir()))));
+}
+
 static void browse_iso()
 {
     wchar_t file[MAX_PATH] = L"";
@@ -1755,40 +2438,88 @@ static void browse_iso()
     if (GetOpenFileNameW(&ofn))
     {
         set_text(ID_ISO_PATH, file);
-        EnableWindow(item(ID_EXTRACT), TRUE);
     }
+    update_extract_button();
+}
+
+// The optional PS2 and Xbox disc images, picked like the GameCube one.
+static void browse_extra_iso(int editId, const wchar_t* title)
+{
+    wchar_t file[MAX_PATH] = L"";
+    GetWindowTextW(item(editId), file, MAX_PATH);
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = s_main;
+    ofn.lpstrFilter = L"Disc images (*.iso)\0*.iso\0All files (*.*)\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = title;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (GetOpenFileNameW(&ofn))
+    {
+        set_text(editId, file);
+    }
+    update_extract_button();
 }
 
 static void start_extract()
 {
     wchar_t iso[MAX_PATH];
     GetWindowTextW(item(ID_ISO_PATH), iso, MAX_PATH);
-    if (!iso[0] || s_extracting)
+    if (s_extracting)
     {
         return;
     }
-    FILE* f = _wfopen(iso, L"rb");
-    std::wstring err = f ? check_disc(f) : L"Can't open the disc image.";
-    if (f)
+    const bool full = iso[0] != 0;
+    std::wstring outDir = full ? s_dir + L"data" : resolve_dir(find_game_dir());
+    std::wstring ps2 = get_text(ID_PS2_ISO_PATH);
+    std::wstring xbox = get_text(ID_XBOX_ISO_PATH);
+    if (!full && !is_game_dir(outDir))
     {
-        fclose(f);
-    }
-    if (!err.empty())
-    {
-        MessageBoxW(s_main, err.c_str(), L"Extract game files", MB_ICONWARNING);
+        show_page(PAGE_GAME);
+        MessageBoxW(s_main,
+                    L"The game's files aren't extracted yet. Choose your GameCube disc image and press Extract game "
+                    L"files first.",
+                    L"Extract game files", MB_ICONINFORMATION);
         return;
+    }
+    if (!full && ps2.empty() && xbox.empty())
+    {
+        show_page(PAGE_GAME);
+        MessageBoxW(s_main, L"Choose your GameCube disc image to extract the game, or a PS2 or Xbox disc image to "
+                             L"refresh that data.",
+                    L"Extract game files", MB_ICONINFORMATION);
+        return;
+    }
+    if (full)
+    {
+        FILE* f = _wfopen(iso, L"rb");
+        std::wstring err = f ? check_disc(f) : L"Can't open the disc image.";
+        if (f)
+        {
+            fclose(f);
+        }
+        if (!err.empty())
+        {
+            MessageBoxW(s_main, err.c_str(), L"Extract game files", MB_ICONWARNING);
+            return;
+        }
     }
     ExtractJob* job = new ExtractJob;
-    job->iso = iso;
-    job->out = s_dir + L"data";
+    job->iso = full ? std::wstring(iso) : std::wstring();
+    job->out = outDir;
+    job->ps2Iso = ps2;
+    job->xboxIso = xbox;
     job->notify = s_main;
     s_extracting = true;
-    for (int id : { ID_EXTRACT, ID_ISO_BROWSE, ID_GAME_FOLDER, ID_PLAY })
+    s_extractFull = full;
+    for (int id : { ID_EXTRACT, ID_ISO_BROWSE, ID_GAME_FOLDER, ID_PLAY, ID_PS2_ISO_BROWSE, ID_PS2_ISO_CLEAR,
+                    ID_XBOX_ISO_BROWSE, ID_XBOX_ISO_CLEAR })
     {
         EnableWindow(item(id), FALSE);
     }
     SendMessageW(item(ID_PROGRESS), PBM_SETPOS, 0, 0);
-    set_text(ID_GAME_STATUS, L"Extracting the game's files (about 1.1 GB)...");
+    set_text(ID_GAME_STATUS, full ? L"Extracting the game's files (about 1.1 GB)..." : L"Extracting the PS2/Xbox data...");
     HANDLE t = CreateThread(NULL, 0, extract_thread, job, 0, NULL);
     if (t)
     {
@@ -1799,17 +2530,31 @@ static void start_extract()
 static void extract_done(bool ok, const std::wstring& err)
 {
     s_extracting = false;
-    for (int id : { ID_EXTRACT, ID_ISO_BROWSE, ID_GAME_FOLDER, ID_PLAY })
+    for (int id : { ID_EXTRACT, ID_ISO_BROWSE, ID_GAME_FOLDER, ID_PLAY, ID_PS2_ISO_BROWSE, ID_PS2_ISO_CLEAR,
+                    ID_XBOX_ISO_BROWSE, ID_XBOX_ISO_CLEAR })
     {
         EnableWindow(item(id), TRUE);
     }
     if (ok)
     {
-        // The extracted folder is found by default; drop an older custom one.
-        s_ini.set("game", "data", "");
+        if (s_extractFull)
+        {
+            // The extracted folder is found by default; drop an older custom one.
+            s_ini.set("game", "data", "");
+        }
+        // Remember the PS2/Xbox images so the next extraction can refresh them.
+        std::wstring ps2 = get_text(ID_PS2_ISO_PATH);
+        s_ini.set("game", "ps2_iso", ps2.empty() ? "" : ini_path(ps2));
+        std::wstring xbox = get_text(ID_XBOX_ISO_PATH);
+        s_ini.set("game", "xbox_iso", xbox.empty() ? "" : ini_path(xbox));
+        if (!s_ini.save(s_iniPath))
+        {
+            MessageBoxW(s_main, (L"Can't write " + s_iniPath + L". Is the folder read-only?").c_str(), L"Settings",
+                        MB_ICONWARNING);
+        }
         SendMessageW(item(ID_PROGRESS), PBM_SETPOS, 1000, 0);
         update_game_status();
-        status(L"Game files extracted.");
+        status(s_extractFull ? L"Game files extracted." : L"PS2 and Xbox data extracted.");
     }
     else
     {
@@ -1817,6 +2562,7 @@ static void extract_done(bool ok, const std::wstring& err)
         update_game_status();
         MessageBoxW(s_main, err.c_str(), L"Extract game files", MB_ICONWARNING);
     }
+    update_extract_button();
 }
 
 static void choose_game_folder()
@@ -2184,6 +2930,8 @@ static void load_settings()
     int shadow = atoi(s_ini.get("graphics", "shadow_res", "1024").c_str());
     combo_set(ID_SHADOW, shadow >= 2048 ? 3 : shadow >= 1024 ? 2 : shadow >= 512 ? 1 : 0);
     check_set(ID_SKIP_LOGOS, s_ini.get("game", "skip_logos", "0") == "1");
+    set_text(ID_PS2_ISO_PATH, resolve_dir(widen(s_ini.get("game", "ps2_iso", ""))));
+    set_text(ID_XBOX_ISO_PATH, resolve_dir(widen(s_ini.get("game", "xbox_iso", ""))));
     int tri = atoi(s_ini.get("graphics", "trilinear", "1").c_str());
     int aniso = atoi(s_ini.get("graphics", "anisotropy", "16").c_str());
     combo_set(ID_FILTER, 0);
@@ -2222,6 +2970,7 @@ static void load_settings()
     refresh_mods();
     update_distance_labels();
     update_mode_dependent();
+    update_extract_button();
 }
 
 static bool save_settings()
@@ -2249,6 +2998,10 @@ static bool save_settings()
     static const int kShadow[] = { 256, 512, 1024, 2048 };
     s_ini.set("graphics", "shadow_res", std::to_string(kShadow[combo_get(ID_SHADOW) < 0 ? 0 : combo_get(ID_SHADOW)]));
     s_ini.set("game", "skip_logos", check_get(ID_SKIP_LOGOS) ? "1" : "0");
+    std::wstring ps2 = get_text(ID_PS2_ISO_PATH);
+    s_ini.set("game", "ps2_iso", ps2.empty() ? "" : ini_path(ps2));
+    std::wstring xbox = get_text(ID_XBOX_ISO_PATH);
+    s_ini.set("game", "xbox_iso", xbox.empty() ? "" : ini_path(xbox));
     int f = combo_get(ID_FILTER);
     s_ini.set("graphics", "trilinear", std::to_string(kFilters[f].trilinear));
     s_ini.set("graphics", "anisotropy", std::to_string(kFilters[f].aniso));
@@ -2434,28 +3187,41 @@ static void create_controls()
         L"(GIHE78) into the data folder beside the program. Choose a plain .iso or .gcm image; compressed "
         L"RVZ, WIA, CISO and GCZ images must be converted to ISO first.",
         0, L, T, W, 58);
-    add(PAGE_GAME, ID_ISO_LABEL, L"STATIC", L"Disc image:", 0, L, T + 70, 160, 20);
-    add(PAGE_GAME, ID_ISO_PATH, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, L, T + 90, 466, 28,
+    add(PAGE_GAME, ID_ISO_LABEL, L"STATIC", L"Disc image:", 0, L, T + 64, 160, 20);
+    add(PAGE_GAME, ID_ISO_PATH, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, L, T + 82, 466, 28,
         WS_EX_CLIENTEDGE);
-    add(PAGE_GAME, ID_ISO_BROWSE, L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, L + 478, T + 89, 126, 30);
-    HWND ex = add(PAGE_GAME, ID_EXTRACT, L"BUTTON", L"Extract game files", WS_TABSTOP | BS_PUSHBUTTON, L, T + 132,
-                  190, 34);
+    add(PAGE_GAME, ID_ISO_BROWSE, L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, L + 478, T + 81, 126, 28);
+    HWND ex = add(PAGE_GAME, ID_EXTRACT, L"BUTTON", L"Extract game files", WS_TABSTOP | BS_PUSHBUTTON, L, T + 114,
+                  190, 32);
     EnableWindow(ex, FALSE);
-    HWND prog = add(PAGE_GAME, ID_PROGRESS, PROGRESS_CLASSW, L"", 0, L + 204, T + 137, W - 204, 22);
+    HWND prog = add(PAGE_GAME, ID_PROGRESS, PROGRESS_CLASSW, L"", 0, L + 204, T + 119, W - 204, 22);
     SendMessageW(prog, PBM_SETRANGE32, 0, 1000);
     SetWindowTheme(prog, L"", L"");
     SendMessageW(prog, PBM_SETBKCOLOR, 0, (LPARAM)kField);
     SendMessageW(prog, PBM_SETBARCOLOR, 0, (LPARAM)kTeal);
-    add(PAGE_GAME, ID_GAME_STATUS, L"STATIC", L"", 0, L, T + 180, W, 44);
+    add(PAGE_GAME, ID_GAME_STATUS, L"STATIC", L"", 0, L, T + 150, W, 36);
+    // Optional PS2 and Xbox disc images: the launcher copies the realtime
+    // cutscene data and the H001 surface map into data/ps2 and data/xbox.
+    add(PAGE_GAME, ID_PS2_ISO_LABEL, L"STATIC", L"PS2 disc image (optional):", 0, L, T + 192, 176, 20);
+    add(PAGE_GAME, ID_PS2_ISO_PATH, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, L + 180, T + 190, 280, 28,
+        WS_EX_CLIENTEDGE);
+    add(PAGE_GAME, ID_PS2_ISO_BROWSE, L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, L + 466, T + 189, 80, 28);
+    add(PAGE_GAME, ID_PS2_ISO_CLEAR, L"BUTTON", L"Clear", WS_TABSTOP | BS_PUSHBUTTON, L + 552, T + 189, 52, 28);
+    add(PAGE_GAME, ID_XBOX_ISO_LABEL, L"STATIC", L"Xbox disc image (optional):", 0, L, T + 224, 176, 20);
+    add(PAGE_GAME, ID_XBOX_ISO_PATH, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, L + 180, T + 222, 280, 28,
+        WS_EX_CLIENTEDGE);
+    add(PAGE_GAME, ID_XBOX_ISO_BROWSE, L"BUTTON", L"Browse...", WS_TABSTOP | BS_PUSHBUTTON, L + 466, T + 221, 80, 28);
+    add(PAGE_GAME, ID_XBOX_ISO_CLEAR, L"BUTTON", L"Clear", WS_TABSTOP | BS_PUSHBUTTON, L + 552, T + 221, 52, 28);
     add(PAGE_GAME, ID_GAME_FOLDER, L"BUTTON", L"Use a folder I already extracted...",
-        WS_TABSTOP | BS_PUSHBUTTON, L, T + 244, 300, 32);
-    add(PAGE_GAME, ID_LOGS, L"BUTTON", L"Open log folder", WS_TABSTOP | BS_PUSHBUTTON, L + 320, T + 244, 180, 32);
+        WS_TABSTOP | BS_PUSHBUTTON, L, T + 256, 300, 30);
+    add(PAGE_GAME, ID_LOGS, L"BUTTON", L"Open log folder", WS_TABSTOP | BS_PUSHBUTTON, L + 320, T + 256, 180, 30);
     add(PAGE_GAME, ID_SKIP_LOGOS, L"BUTTON", L"Skip the company logo movies when the game starts",
         WS_TABSTOP | BS_AUTOCHECKBOX, L, T + 292, 460, 24);
     add(PAGE_GAME, ID_GAME_NOTE, L"STATIC",
-        L"Your disc image is only read locally. Nothing is uploaded, and the extracted files stay in data/ "
-        L"beside the launcher.",
-        0, L, T + 326, W, 40);
+        L"Your disc images are only read locally; nothing is uploaded. The PS2 disc image adds the realtime PS2 "
+        L"cutscenes and the Xbox disc image gives the Creeper window its animated surface. With the game already "
+        L"extracted, choose only one of them to refresh just that data.",
+        0, L, T + 322, W - 24, 60);
 
     // Mods.
     add(PAGE_MODS, ID_MOD_INFO, L"STATIC",
@@ -2709,6 +3475,20 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (LOWORD(wp))
         {
         case ID_ISO_BROWSE: browse_iso(); break;
+        case ID_PS2_ISO_BROWSE:
+            browse_extra_iso(ID_PS2_ISO_PATH, L"Choose your PS2 disc image of Scooby-Doo! Night of 100 Frights");
+            break;
+        case ID_XBOX_ISO_BROWSE:
+            browse_extra_iso(ID_XBOX_ISO_PATH, L"Choose your Xbox disc image of Scooby-Doo! Night of 100 Frights");
+            break;
+        case ID_PS2_ISO_CLEAR:
+            set_text(ID_PS2_ISO_PATH, L"");
+            update_extract_button();
+            break;
+        case ID_XBOX_ISO_CLEAR:
+            set_text(ID_XBOX_ISO_PATH, L"");
+            update_extract_button();
+            break;
         case ID_EXTRACT: start_extract(); break;
         case ID_GAME_FOLDER: choose_game_folder(); break;
         case ID_LOGS: open_log_folder(); break;
@@ -2884,15 +3664,34 @@ static void prepare_console()
     }
 }
 
-// scooby_launcher --extract <disc image> [folder]: extracts without the window
-// (default folder: data beside the program); exit code 0 when it worked. The
-// lines it prints are a setup step's progress (`progress 0.42 text`).
+// scooby_launcher --extract <disc image> [folder] [--ps2-iso <image>]
+//   [--xbox-iso <image>]: extracts without the window (default folder: data
+// beside the program); exit code 0 when it worked. The lines it prints are a
+// setup step's progress (`progress 0.42 text`).
 static int extract_command(int argc, wchar_t** argv)
 {
     prepare_console();
     ExtractJob job;
     job.iso = argv[2];
-    job.out = argc > 3 ? std::wstring(argv[3]) : exe_dir() + L"data";
+    for (int i = 3; i < argc; i++)
+    {
+        if (!wcscmp(argv[i], L"--ps2-iso") && i + 1 < argc)
+        {
+            job.ps2Iso = argv[++i];
+        }
+        else if (!wcscmp(argv[i], L"--xbox-iso") && i + 1 < argc)
+        {
+            job.xboxIso = argv[++i];
+        }
+        else if (job.out.empty())
+        {
+            job.out = argv[i];
+        }
+    }
+    if (job.out.empty())
+    {
+        job.out = exe_dir() + L"data";
+    }
     job.notify = NULL;
     std::wstring err = extract_disc(&job);
     if (err.empty())
