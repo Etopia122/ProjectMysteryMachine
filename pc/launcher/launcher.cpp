@@ -829,6 +829,10 @@ static void report_extract_progress(const ExtractJob* job, unsigned long long do
     }
 }
 
+// copy_chunk's error when a disc image ends before the data it promised: the
+// image itself is incomplete.
+static const wchar_t* const kShortImage = L"The disc image ends early; it may be an incomplete dump.";
+
 static std::wstring copy_chunk(FILE* in, unsigned long long offset, unsigned int size, const std::wstring& path,
                                unsigned long long& done, unsigned long long total, const ExtractJob* job,
                                int& lastPermille, int& lastPercent, const char* label, std::vector<unsigned char>& buf)
@@ -849,7 +853,7 @@ static std::wstring copy_chunk(FILE* in, unsigned long long offset, unsigned int
         size_t chunk = left < buf.size() ? left : buf.size();
         if (fread(buf.data(), 1, chunk, in) != chunk)
         {
-            err = L"The disc image ends early; it may be an incomplete dump.";
+            err = kShortImage;
             break;
         }
         if (fwrite(buf.data(), 1, chunk, o) != chunk)
@@ -908,14 +912,26 @@ static std::wstring extract_xbox_h001(FILE* f, const XboxH001& h, const std::wst
     return err;
 }
 
+static bool short_image_error(const std::wstring& err)
+{
+    return err == kShortImage;
+}
+
 // Copies the disc's files into job->out (through job->out + ".partial", so a
 // stopped extraction leaves no half folder), plus the cutscene data from the
 // PS2 image and the H001 surface map from the Xbox image when they are chosen;
 // "" when it worked. With no GameCube image, only the chosen PS2/Xbox data is
 // refreshed in the existing data folder. Progress goes to job->notify as
-// permille.
-static std::wstring extract_disc(const ExtractJob* job)
+// permille. When the player's image is the problem, *badInput (if given) is
+// set to the recomplauncher.json input id: "game", "ps2" or "xbox".
+static std::wstring extract_disc(const ExtractJob* job, std::wstring* badInput = NULL)
 {
+    auto mark = [badInput](const wchar_t* id) {
+        if (badInput)
+        {
+            *badInput = id;
+        }
+    };
     std::wstring err;
     const bool full = !job->iso.empty();
     std::wstring tmp = job->out + L".partial";
@@ -928,10 +944,15 @@ static std::wstring extract_disc(const ExtractJob* job)
         if (!f)
         {
             err = L"Can't open the disc image.";
+            mark(L"game");
         }
         else
         {
             err = check_disc(f);
+            if (!err.empty())
+            {
+                mark(L"game");
+            }
         }
     }
     else if (!is_game_dir(job->out))
@@ -952,10 +973,15 @@ static std::wstring extract_disc(const ExtractJob* job)
         if (!ps2)
         {
             err = L"Can't open the PS2 disc image. Choose it again or clear the PS2 box.";
+            mark(L"ps2");
         }
         else
         {
             err = scan_ps2_iso(ps2, csns);
+            if (!err.empty())
+            {
+                mark(L"ps2");
+            }
         }
     }
     if (err.empty() && !job->xboxIso.empty())
@@ -964,10 +990,15 @@ static std::wstring extract_disc(const ExtractJob* job)
         if (!xbox)
         {
             err = L"Can't open the Xbox disc image. Choose it again or clear the Xbox box.";
+            mark(L"xbox");
         }
         else
         {
             err = scan_xbox_iso(xbox, xh);
+            if (!err.empty())
+            {
+                mark(L"xbox");
+            }
         }
     }
     if (err.empty() && full)
@@ -980,6 +1011,7 @@ static std::wstring extract_disc(const ExtractJob* job)
         if (size < 12 || _fseeki64(f, off, SEEK_SET) != 0 || fread(fst.data(), 1, size, f) != size)
         {
             err = L"The disc image's file table can't be read; the image may be incomplete.";
+            mark(L"game");
         }
         else
         {
@@ -987,6 +1019,7 @@ static std::wstring extract_disc(const ExtractJob* job)
             if ((unsigned long long)n * 12 > size)
             {
                 err = L"The disc image's file table is damaged.";
+                mark(L"game");
             }
         }
     }
@@ -1070,7 +1103,7 @@ static std::wstring extract_disc(const ExtractJob* job)
                 size_t chunk = left < buf.size() ? left : buf.size();
                 if (fread(buf.data(), 1, chunk, f) != chunk)
                 {
-                    err = L"The disc image ends early; it may be an incomplete dump.";
+                    err = kShortImage;
                     break;
                 }
                 if (fwrite(buf.data(), 1, chunk, o) != chunk)
@@ -1096,6 +1129,10 @@ static std::wstring extract_disc(const ExtractJob* job)
             }
             fclose(o);
         }
+        if (short_image_error(err))
+        {
+            mark(L"game");
+        }
     }
     if (f)
     {
@@ -1106,10 +1143,18 @@ static std::wstring extract_disc(const ExtractJob* job)
         if (err.empty() && ps2)
         {
             err = extract_ps2_cutscenes(ps2, csns, tmp + L"\\ps2", done, total, job, lastPermille, lastPercent);
+            if (short_image_error(err))
+            {
+                mark(L"ps2");
+            }
         }
         if (err.empty() && xbox)
         {
             err = extract_xbox_h001(xbox, xh, tmp + L"\\xbox", done, total, job, lastPermille, lastPercent);
+            if (short_image_error(err))
+            {
+                mark(L"xbox");
+            }
         }
         if (ps2)
         {
@@ -1149,10 +1194,18 @@ static std::wstring extract_disc(const ExtractJob* job)
     if (err.empty() && ps2)
     {
         err = extract_ps2_cutscenes(ps2, csns, ps2Tmp, done, total, job, lastPermille, lastPercent);
+        if (short_image_error(err))
+        {
+            mark(L"ps2");
+        }
     }
     if (err.empty() && xbox)
     {
         err = extract_xbox_h001(xbox, xh, xboxTmp, done, total, job, lastPermille, lastPercent);
+        if (short_image_error(err))
+        {
+            mark(L"xbox");
+        }
     }
     if (ps2)
     {
@@ -3664,24 +3717,46 @@ static void prepare_console()
     }
 }
 
-// scooby_launcher --extract <disc image> [folder] [--ps2-iso <image>]
-//   [--xbox-iso <image>]: extracts without the window (default folder: data
+// scooby_launcher --extract <disc image> [folder] [--ps2-iso=<image>]
+//   [--xbox-iso=<image>]: extracts without the window (default folder: data
 // beside the program); exit code 0 when it worked. The lines it prints are a
-// setup step's progress (`progress 0.42 text`).
+// setup step's protocol: `progress 0.42 text` as it goes, and after an error
+// `wrong-input <id> <reason>` when one of the player's images is the problem
+// (id: the recomplauncher.json input "game", "ps2" or "xbox"). RecompLauncher
+// writes the optional flags joined with '=' so an unchosen image leaves out
+// its whole argument; `--ps2-iso <image>` (two arguments) also works.
 static int extract_command(int argc, wchar_t** argv)
 {
     prepare_console();
     ExtractJob job;
     job.iso = argv[2];
+    const std::wstring ps2Flag = L"--ps2-iso", xboxFlag = L"--xbox-iso";
     for (int i = 3; i < argc; i++)
     {
-        if (!wcscmp(argv[i], L"--ps2-iso") && i + 1 < argc)
+        std::wstring a = argv[i];
+        if (a == ps2Flag || a == xboxFlag)
         {
-            job.ps2Iso = argv[++i];
+            if (i + 1 >= argc)
+            {
+                printf("error: %s needs an image path\n", narrow(a).c_str());
+                fflush(stdout);
+                return 1;
+            }
+            (a == ps2Flag ? job.ps2Iso : job.xboxIso) = argv[++i];
         }
-        else if (!wcscmp(argv[i], L"--xbox-iso") && i + 1 < argc)
+        else if (a.compare(0, ps2Flag.size() + 1, ps2Flag + L"=") == 0)
         {
-            job.xboxIso = argv[++i];
+            job.ps2Iso = a.substr(ps2Flag.size() + 1);
+        }
+        else if (a.compare(0, xboxFlag.size() + 1, xboxFlag + L"=") == 0)
+        {
+            job.xboxIso = a.substr(xboxFlag.size() + 1);
+        }
+        else if (!a.empty() && a[0] == L'-')
+        {
+            printf("error: unknown option %s\n", narrow(a).c_str());
+            fflush(stdout);
+            return 1;
         }
         else if (job.out.empty())
         {
@@ -3693,7 +3768,8 @@ static int extract_command(int argc, wchar_t** argv)
         job.out = exe_dir() + L"data";
     }
     job.notify = NULL;
-    std::wstring err = extract_disc(&job);
+    std::wstring bad;
+    std::wstring err = extract_disc(&job, &bad);
     if (err.empty())
     {
         printf("progress 1.00 Game files ready\nextracted to %s\n", narrow(job.out).c_str());
@@ -3701,6 +3777,11 @@ static int extract_command(int argc, wchar_t** argv)
     else
     {
         printf("error: %s\n", narrow(err).c_str());
+        if (!bad.empty())
+        {
+            // RecompLauncher reopens that file's row in Easy Setup with this reason.
+            printf("wrong-input %s %s\n", narrow(bad).c_str(), narrow(err).c_str());
+        }
     }
     fflush(stdout);
     return err.empty() ? 0 : 1;

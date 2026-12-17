@@ -2,21 +2,41 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Project: Mystery Machine",
-  "game": {
-    "kind": "iso",
-    "label": "Your own dump of the USA GameCube disc (GIHE78) as a plain .iso or .gcm. Compressed images (RVZ, WIA, CISO, GCZ) have to be converted to ISO first, e.g. with Dolphin's Convert File.",
-    "check": { "ids": ["GIHE78"] },
-    "dumps": [
-      { "name": "USA", "size": 1459978240, "crc32": "9aea6fc1" }
-    ]
-  },
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your own dump of the USA GameCube disc (GIHE78) as a plain .iso or .gcm. Compressed images (RVZ, WIA, CISO, GCZ) have to be converted to ISO first, e.g. with Dolphin's Convert File.",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["iso", "gcm"] }],
+      "check": { "ids": ["GIHE78"] },
+      "dumps": [
+        { "name": "USA", "size": 1459978240, "crc32": "9aea6fc1" }
+      ]
+    },
+    {
+      "id": "ps2",
+      "label": "Your PS2 disc image (optional)",
+      "help": "Adds the realtime PS2 cutscenes to the game. Use your own dump of the Scooby-Doo! Night of 100 Frights PS2 disc (USA, SLUS-20349) as a plain .iso.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso"] }]
+    },
+    {
+      "id": "xbox",
+      "label": "Your Xbox disc image (optional)",
+      "help": "Adds the animated surface on the Creeper window. Use your own dump of the Scooby-Doo! Night of 100 Frights Xbox disc as a plain .iso.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso"] }]
+    }
+  ],
   "start": {
     "program": ["scooby.exe"],
     "args": ["--mods", "{install}/mods"]
   },
   "prepare": {
     "program": ["scooby_launcher.exe"],
-    "args": ["--extract", "{game}"],
+    "args": ["--extract", "{input:game}", "--ps2-iso={input:ps2}", "--xbox-iso={input:xbox}"],
     "label": "Copying the game's files from your disc",
     "done": ["{install}/data/boot.HIP", "{install}/data/sd2.ini"]
   },

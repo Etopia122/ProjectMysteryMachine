@@ -11,10 +11,12 @@ copy of the game is required.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-The PC release installs from [RecompLauncher](https://recomplauncher.com): it
-checks your disc, copies the game's files out of it and starts the game, with
-its display and graphics settings on the game's page. Installing by hand works
-the same way through `scooby_launcher.exe`.
+The PC release installs from [RecompLauncher](https://recomplauncher.com): Easy
+Setup checks your GameCube disc, copies the game's files out of it and starts
+the game, with its display and graphics settings on the game's page. Its
+Add-ons step also takes your own PS2 and Xbox disc images as optional extras,
+which add the realtime PS2 cutscenes and the Creeper window's animated surface.
+Installing by hand works the same way through `scooby_launcher.exe`.
 
 Supported versions:
 

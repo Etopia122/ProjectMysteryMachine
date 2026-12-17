@@ -95,9 +95,12 @@ the launcher then also copies what the game needs from them into `data/ps2/`
 does not need those images at runtime. Choosing only the PS2 and/or Xbox
 images (no GameCube image) refreshes that data in an existing `data/` folder
 without copying the game files again. `scooby_launcher --extract <image>
-[folder] [--ps2-iso <image>] [--xbox-iso <image>]` extracts without the window,
+[folder] [--ps2-iso=<image>] [--xbox-iso=<image>]` extracts without the window,
 printing `progress 0.42 ...` lines to stdout (or the terminal it was started
-from) for a caller that shows progress. The themed launcher uses a sidebar of case files (Game files, Mods, Display,
+from) for a caller that shows progress; the two-argument forms
+`--ps2-iso <image>` and `--xbox-iso <image>` also work. When one of the
+player's images is wrong (the game image, or the PS2 or Xbox image), it prints
+`wrong-input <game|ps2|xbox> <reason>` after the error. The themed launcher uses a sidebar of case files (Game files, Mods, Display,
 Graphics, Controls, Launch options) and needs no extra art files; every button, checkbox and
 slider is drawn by the launcher itself.
 
@@ -109,12 +112,18 @@ data, and `recomplauncher.json` beside the programs, which
 `python pc/tools/verify_release.py` also requires (it must parse and be
 `format: 1`); that script rejects any disc or game-asset extensions.
 
-`recomplauncher.json` (repository root) is RecompLauncher's manifest: it checks
-the player's USA disc (`GIHE78`, plus the known Redump dump for the verified
-badge), runs `scooby_launcher.exe --extract` as the windowless setup step into
-`data/`, starts `scooby.exe`, and exposes the display/graphics settings in
-`scooby.ini` on the game's page. Without RecompLauncher nothing changes: the
-launcher and the game start exactly as before. The PC release workflow builds this archive on a tag
+`recomplauncher.json` (repository root) is RecompLauncher's manifest. Its named
+`inputs` are the USA GameCube disc (`game`: checks `GIHE78`, plus the known
+Redump dump for the verified badge) and two optional extras, `ps2` and `xbox`
+(role `other`, so Easy Setup shows their rows as optional files and the
+launcher checks them itself): the player's own PS2 and Xbox disc images, which
+reach `scooby_launcher.exe --extract` as `--ps2-iso={input:ps2}` and
+`--xbox-iso={input:xbox}` (an unchosen image leaves its whole argument out).
+The windowless setup step copies the game and any chosen extras into `data/`,
+the launcher prints `wrong-input <id> <reason>` when an image is wrong so Easy
+Setup marks that row, and `scooby.exe` starts from the game's page, which also
+shows the display/graphics settings from `scooby.ini`. Without RecompLauncher
+nothing changes: the launcher and the game start exactly as before. The PC release workflow builds this archive on a tag
 (`v*`) and attaches it to the GitHub release; it also builds and checks the
 archive on pushes to `pc-port`. Do not publish a locally built archive: every
 release archive and checksum must come from GitHub Actions.
